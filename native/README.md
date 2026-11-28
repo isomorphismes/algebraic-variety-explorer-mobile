@@ -1,10 +1,18 @@
 # SURFER native ray tracer
 
-This directory resumes the numerical ray-tracer translation at the corrected
-`PreparedSurface` boundary. It does not replace the Java renderer yet.
+**Upstream algorithm and attribution: Christian Stussak's
+[original `jsurf` ray tracer](https://github.com/IMAGINARY/jsurf),
+written for [IMAGINARY/SURFER](https://www.imaginary.org/program/surfer)
+(copyright 2008, Apache License 2.0).** The Descartes root-finding,
+ray-clipping/parameter-space design, and prepared-surface structure below
+are translated from or compared with his work; they are not claimed as
+new algorithms invented in this C experiment. See [`NOTICE`](../NOTICE).
 
-Christian Stussak's original jsurf/SURFER renderer remains the oracle. The
-numerical path here intentionally preserves the original split between F64
+The checked Idriç Android app calls this C ray tracer through the
+`PreparedSurface` boundary. Stussak's original Java renderer is the comparison
+oracle.
+
+The numerical path intentionally preserves the original split between F64
 geometry/polynomial/root work and F32 material/color work.
 
 ## Implemented slice
@@ -148,10 +156,9 @@ after return and introduces no derivative calculation or worker scheduling.
 Allocation faults use a private per-call context; fault-injection controls
 exist only in caller-owned test probes, with no global allocator/error state.
 
-## Not parity yet
+## Remaining parity work
 
-This is the restored ray-tracing nucleus, not a claim that Java can be removed.
-The remaining numerical translation includes:
+The remaining comparisons include:
 
 - target execution of the restricted original camera and combined image path;
 - the full original FINAL-quality material/lighting/preset corpus beyond the

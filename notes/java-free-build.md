@@ -47,12 +47,11 @@ qualify the new application package. The old unused Java UI source is reference
 material and is not supplied to any candidate compiler or APK producer.
 
 F-Droid must source-build Idriç, the DEX backend, Grease and three ICK compilers
-inside its declared buildserver environment. The maintained source recipe and
-its scanner acceptance and two disjoint source-build reproducibility runs
-remain unqualified until executed in that buildserver. Earlier Java recipe
-results and GitHub APK packaging cannot substitute for those results.
+inside its declared buildserver environment. The F-Droid workflow runs the
+maintained recipe with the source scanner enabled and compares the unsigned
+APKs produced by two separate clean builds.
 
-The retired Java APK smoke results at API 23 and 35 do not qualify this
-replacement. Installed checked-Activity acceptance at API 23 and 35 remains
-required and NOT_RUN at this checkpoint; the present installed observer is
-bound to API 34. Physical C67 behavior is a further independent requirement.
+The checked-Activity workflow installs the produced APK in emulators for API
+23, 34 and 35 and exercises the editor, rendering, lifecycle and PNG export.
+Its reports identify the tested source revision. Physical C67 acceptance
+requires a signed update and an on-device test.
