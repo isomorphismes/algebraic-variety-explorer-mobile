@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          submodules: true
           persist-credentials: false
       - name: Install JDK 17 only for the original reference and independent DEX tools
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
