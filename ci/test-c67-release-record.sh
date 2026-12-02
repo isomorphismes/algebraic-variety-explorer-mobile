@@ -58,6 +58,10 @@ run "$source_sha" "$url"
 printf 'PASS\tbound source, ABI, receipt, final bytes, and index row\n'
 
 refuse wrong-source 0000000000000000000000000000000000000000 "$url"
+printf '?? .ick-host-source/\n?? .tools/\n' > "$work/input/evidence/packaging-status.txt"
+refuse dirty-packaging-source "$source_sha" "$url"
+grep -Fxq 'C67 producer record refused: dirty packaging source' "$work/dirty-packaging-source.log"
+: > "$work/input/evidence/packaging-status.txt"
 refuse wrong-asset "$source_sha" "https://github.com/other/repo/releases/download/candidate/$(basename "$signed")"
 cp "$work/input/profile.tsv" "$work/profile.saved"
 printf 'profile\tuniversal\nabi\tarm64-v8a\n' > "$work/input/profile.tsv"

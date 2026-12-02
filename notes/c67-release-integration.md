@@ -2,18 +2,18 @@
 
 ## Current authority boundary
 
-The first consumer is the **checked Idriç Activity** in PR #33, not the
-old Java app on the repository's default 'surfer' branch or the NativeActivity
-probe in PR #30. The production package is
-'org.algebraicvarietyexplorer' (build-values.tsv), versionCode 2 at this
-checkpoint, with only 'arm64-v8a' inside the C67 signing input.
+The checked Idriç Activity and ICK-built C renderer are on the default
+`surfer` branch. The C67 build targets `org.algebraicvarietyexplorer`,
+versionCode 2 at this checkpoint, with only `arm64-v8a`.
 
-The exact-source unsigned producer is
-'.github/workflows/native-android.yml' -> 'package-checked-activity' ->
-'explorer-c67-unsigned-signing-input-<SOURCE_SHA>'. It retains profile.tsv,
-apk.sha256, result.tsv, packaging-head.txt, packaging-status.txt and full
-material source evidence. PR #33's 2026-11-22 run 45038600382 passed the
-unsigned packaging job and physical-device delivery has not been verified.
+The [default-branch Android run](https://github.com/isomorphismes/algebraic-variety-explorer-mobile/actions/runs/46272628499)
+built the [unsigned C67 APK](https://github.com/isomorphismes/algebraic-variety-explorer-mobile/actions/runs/46272628499/artifacts/15316671937)
+from `1cc2efd1ee6f0435d0622dd3b1864155eefb45a9`. Its packaging checkout
+contained two untracked tool directories, so the release intake rejects that
+receipt. The C67 job now packages from a separate Git worktree at the exact
+source revision and requires a clean status receipt before retaining the
+signing input. It retains the profile, APK digest, packaging revision,
+status, and material inputs with the APK.
 
 The review-only release path is:
 
@@ -49,8 +49,8 @@ The review-only release path is:
   'org.algebraicvarietyexplorer'. Its current test fingerprints are not
   release authority. There is no observable authorized release certificate
   or corresponding keystore available to this workflow.
-- The newer app and its release workflow are not yet merged into the default
-  branch. Do not sign unmerged PR code with the production identity.
+- The release-signing workflow must be on the protected default branch before
+  a production credential is available to this path.
 - No Explorer GitHub release currently exists, so the proposed asset URL in
   the candidate row is **not** an acquisition entry. Do not add this row to
   'isomorphisms/catfood/android/apk-delivery.tsv' yet.
@@ -82,7 +82,9 @@ unregistered release, test-signer and ABI hostile fixtures already execute
 under ai-ci PR #365. Cat Food PR #165 and Flexible Pipes PR #268 supply their
 own acquisition and attachment gates; do not replace or fork those controls.
 
-When an authorized certificate is identified, publish its **public**
-SHA-256 fingerprint and proposed registry row for owner review, together
-with evidence that it matches the intended installed package signer (or a
-clearly approved migration). Never publish the private key or passwords.
+Use the installed APK or a verified copy of the prior signed APK to recover
+its public certificate SHA-256. Compare that fingerprint to the certificate
+in the existing signing keystore on its authorized host. Record the public
+fingerprint and update compatibility in [ai-ci issue #367](https://github.com/isomorphisms/ai-ci/issues/367)
+before proposing the registry entry. Keep the keystore and passwords on the
+authorized host.

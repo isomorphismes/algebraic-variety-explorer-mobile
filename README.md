@@ -1,8 +1,10 @@
 # Algebraic Variety Explorer
 
-An offline Android explorer for real algebraic surfaces, adapted from
-[IMAGINARY’s SURFER](https://www.imaginary.org/program/surfer), whose original
-jsurf core was written by Christian Stussak.
+An offline Android explorer for real algebraic surfaces. The C renderer
+translates the algorithms of **Christian Stussak’s original Java `jsurf`
+ray tracer (2008)**, created for
+[IMAGINARY’s SURFER](https://www.imaginary.org/program/surfer). See the
+[original source](https://github.com/IMAGINARY/jsurf) and [NOTICE](NOTICE).
 
 The application source is checked Idriç for formula semantics and the Android
 Activity, with C for the numerical ray tracer, copied surface storage and
@@ -81,6 +83,13 @@ See the [comparison note](notes/e6-madore-compare.md) and
 [rotating movie](renders/madore-e6/madore-e6-surfer.mp4).
 
 ## Attribution and license
+
+IMAGINARY developed [SURFER](https://www.imaginary.org/program/surfer) with
+the Mathematisches Forschungsinstitut Oberwolfach and Martin Luther University
+Halle-Wittenberg. The project credits Gert-Martin Greuel for direction,
+Christian Stussak for the Java renderer, Maik Urbannek for JavaFX, and Henning
+Meyer for the previous version. The SURFER project page credits the other
+contributors. Algebraic Variety Explorer is an independent Android adaptation.
 
 Christian Stussak’s original jsurf core and this adaptation retain their
 Apache-2.0 notices. The separately compiled vecmath C module preserves Sun’s
