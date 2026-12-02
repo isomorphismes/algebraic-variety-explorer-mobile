@@ -14,7 +14,7 @@ import runpy
 import subprocess
 import sys
 
-SOURCE = pathlib.Path("SurfaceExamples.java")
+SOURCE = pathlib.Path("java-reference/SurfaceExamples.java")
 EVIDENCE = pathlib.Path(sys.argv[1]) if len(sys.argv) == 2 else pathlib.Path("native-evidence")
 EXPECTED = [
     ("Sphere", "sphere.png"),
