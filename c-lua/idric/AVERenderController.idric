@@ -6,6 +6,7 @@ import AVEPlatform
 import AVEInteraction
 import AVEStatus
 import AVEExceptions
+import AVEExactRestore
 import RenderSession
 import RequestedBitmap
 import RenderedBitmap
@@ -26,13 +27,18 @@ show_failure state reason = do
   primIO (set_text state.controls.status message)
 
 prepare_request : RenderRequest → IO (Either Text (NativeSurface, Int32))
-prepare_request request = case prepare_formula_located (\name ⇒ Nothing) request.formula of
+prepare_request request = case prepare_formula_located (\name ⇒ Nothing) (render_expression request.formula) of
   Left reason ⇒ pure (Left reason)
   Right prepared ⇒ case expand_prepared_formula request.preparation_limits prepared of
     Left reason ⇒ pure (Left ("expansion error: " ++ expansion_error reason))
-    Right expanded ⇒ do
-      copied ← copy_expanded_surface expanded
-      pure (map (\surface ⇒ (surface, expanded.family_degree)) copied)
+    Right expanded ⇒
+      if request.exact_restore && not (request.formula ≟ exact_source_formula) then
+        pure (Left "exact source formula mismatch")
+      else if request.exact_restore && not (matches_exact_expansion expanded) then
+        pure (Left "exact sparse polynomial or gradient mismatch")
+      else do
+        copied ← copy_expanded_surface expanded
+        pure (map (\surface ⇒ (surface, expanded.family_degree)) copied)
 
 release_frame : AcceptedFrame → IO ()
 release_frame frame = do _ ← release_native_surface frame.surface; pure ()
@@ -80,25 +86,40 @@ mutual
         case (state.closed || not current, outcome) of
           (True, FailedRequest _) ⇒ pure ()
           (True, CompletedRequest _ _) ⇒ pure ()
-          (False, FailedRequest reason) ⇒ show_failure state reason
+          (False, FailedRequest reason) ⇒
+            show_failure state (if request.exact_restore then "Exact fixture refused: " ++ reason else reason)
           (False, CompletedRequest frame committed) ⇒ do
+            old_editable ← primIO (editor_contents state.controls.editor)
+            old_text ← primIO (object_text (editable_object old_editable))
             protect (do
-              message ← complete_status state.controls.resources state.controls.identifiers.complete_status
-                frame.degree frame.elapsed_milliseconds
-              primIO (set_bitmap state.controls.image frame.bitmap)
+              message ← if request.exact_restore then pure "Exact fixture restored (65x65 OG_1X1)"
+                else complete_status state.controls.resources state.controls.identifiers.complete_status
+                  frame.degree frame.elapsed_milliseconds
+              if request.exact_restore then
+                primIO (set_text (edit_text_view state.controls.editor) exact_source_formula)
+              else pure ()
               primIO (set_text state.controls.status message)
+              primIO (set_bitmap state.controls.image frame.bitmap)
               latest ← readIORef cell
-              writeIORef cell ({ accepted := Just frame } latest)
+              let camera = if request.exact_restore then
+                    { camera := CameraOrientation 0.0 0.0 1.0 } latest.interaction
+                  else latest.interaction
+              writeIORef cell ({ accepted := Just frame, interaction := camera } latest)
               writeIORef committed True
               case state.accepted of
                 Nothing ⇒ pure ()
                 Just previous ⇒ release_frame previous)
               (\error ⇒ do
                 accepted ← readIORef committed
-                if accepted then pure () else case state.accepted of
-                  Nothing ⇒ pure ()
-                  Just previous ⇒ protect (primIO (set_bitmap state.controls.image previous.bitmap))
-                    (\rollback ⇒ primIO (add_suppressed error rollback))
+                if accepted then pure () else do
+                  if request.exact_restore then
+                    protect (primIO (set_text (edit_text_view state.controls.editor) old_text))
+                      (\rollback ⇒ primIO (add_suppressed error rollback))
+                  else pure ()
+                  case state.accepted of
+                    Nothing ⇒ pure ()
+                    Just previous ⇒ protect (primIO (set_bitmap state.controls.image previous.bitmap))
+                      (\rollback ⇒ primIO (add_suppressed error rollback))
                 reason ← useful_message error
                 show_failure state reason)
 
@@ -133,7 +154,7 @@ mutual
                 Right bitmap ⇒ do
                   finished ← primIO elapsed_time
                   writeIORef result (CompletedRequest
-                    (DisplayedFrame request.formula surface bitmap degree (finished - started)) committed))
+                    (DisplayedFrame request.formula surface bitmap degree (finished - started) request.exact_restore) committed))
         (\error ⇒ do reason ← useful_message error; writeIORef result (FailedRequest reason))
       outcome ← readIORef result
       case outcome of
@@ -151,6 +172,32 @@ mutual
             Nothing ⇒ pure ()
             Just surface ⇒ do _ ← release_native_surface surface; pure ())
 
+-- Source-bound and ordinary requests share the same native epoch and
+-- worker ownership. Only an accepted exact completion changes the editor.
+submit_request : ActivityReference → IORef ActivityState → ActivityState →
+  Text → RenderSettings → Bool → IO ()
+submit_request activity cell state raw settings exact = do
+  advanced ← begin_render_epoch state.session
+  case advanced of
+    Left reason ⇒ show_failure state reason
+    Right epoch ⇒ do
+      let request = ImmutableRequest epoch raw settings state.preparation_limits exact
+      writeIORef cell ({ automatic_render_blocked := exact } state)
+      done ← case state.active_future of
+        Nothing ⇒ pure True
+        Just future ⇒ do finished ← primIO (worker_done future); pure (finished ≟ 1)
+      if done then start_request activity cell request else do
+        latest ← readIORef cell
+        writeIORef cell ({ pending_request := Just request } latest)
+
+export
+request_exact_restore : ActivityReference → IO ()
+request_exact_restore activity = do
+  Just cell ← activity_state activity | Nothing ⇒ pure ()
+  state ← readIORef cell
+  if state.closed then pure () else
+    submit_request activity cell state exact_source_formula exact_render_settings True
+
 export
 request_render : ActivityReference → RenderQuality → IO ()
 request_render activity quality = do
@@ -165,22 +212,10 @@ request_render activity quality = do
     case render_size quality width height of
       Nothing ⇒ pure ()
       Just size ⇒ if formula ≟ "" then pure () else do
-        advanced ← begin_render_epoch state.session
-        case advanced of
-          Left reason ⇒ show_failure state reason
-          Right epoch ⇒ do
-            let camera = state.interaction.camera
-            let settings = RenderWith size.pixel_width size.pixel_height quality 2.15
-                  camera.yaw camera.pitch camera.zoom
-            -- Blank admission uses trimmed text; syntax locations retain the
-            -- exact editor input, including its leading whitespace.
-            let request = ImmutableRequest epoch raw settings state.preparation_limits
-            done ← case state.active_future of
-              Nothing ⇒ pure True
-              Just future ⇒ do finished ← primIO (worker_done future); pure (finished ≟ 1)
-            if done then start_request activity cell request else do
-              latest ← readIORef cell
-              writeIORef cell ({ pending_request := Just request } latest)
+        let camera = state.interaction.camera
+        let settings = RenderWith size.pixel_width size.pixel_height quality 2.15
+              camera.yaw camera.pitch camera.zoom
+        submit_request activity cell state raw settings False
 
 export
 close_controller : ActivityReference → IO ()
