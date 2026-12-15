@@ -1,5 +1,6 @@
 module PolynomialQualificationCheck
 
+import AVEExamples
 import AlgebraicExpression
 import PolynomialQualification
 import Data.Text
@@ -16,6 +17,11 @@ check source expected = require source (formula_qualification source ≟ expecte
 
 main : IO ()
 main = do
+  case selected_example 7 of
+    Just example ⇒ do
+      require "Jacobian middle coordinate" (example.formula ≟ "y+3*x*(1+x*y)^2*z+3*x*y^2*(4+3*x*y)")
+      check example.formula "polynomial"
+    Nothing ⇒ require "Jacobian example present" False
   check "2+3*4" "scalar"
   check "2^2^3" "scalar"
   check "2^(-.5)" "scalar"

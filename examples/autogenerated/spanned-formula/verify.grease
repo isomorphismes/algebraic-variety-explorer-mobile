@@ -41,7 +41,7 @@ sha256sum "$compiler" "$driver" "$smali" "$baksmali" \
   "$output/source/PreparedFormula.idric" "$output/source/AVERenderController.idric" \
   "$output/source/SpanCheck.idric" "$output/source/SpanReports.idric" \
   "$output/source/SpanExports.idric" "$output/source/FormulaCheck.idric" \
-  "$output/source/PolynomialQualificationCheck.idric" > "$output/inputs.sha256"
+  "$output/source/AVEExamples.idric" "$output/source/PolynomialQualificationCheck.idric" > "$output/inputs.sha256"
 
 proc diagnostics(log) {
   try { rg -n '^[[:space:]]*(Error:|INTERNAL ERROR)' "$log" }
