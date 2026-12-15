@@ -82,6 +82,12 @@ scene `03s01a.pov`. The existing film uses the original SURFER/jsurf reference.
 See the [comparison note](notes/e6-madore-compare.md) and
 [rotating movie](renders/madore-e6/madore-e6-surfer.mp4).
 
+## Jacobian conjecture
+
+Choose **Examples → Jacobian conjecture (middle component)** to plot the real zero set
+of the second coordinate of the map, `Q(x,y,z) = y+3*x*(1+x*y)^2*z+3*x*y^2*(4+3*x*y)`.
+For the level surface `Q = 1`, append `-1` to the formula and tap **Render**.
+
 ## Attribution and license
 
 IMAGINARY developed [SURFER](https://www.imaginary.org/program/surfer) with
