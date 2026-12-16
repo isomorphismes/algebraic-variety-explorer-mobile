@@ -2,8 +2,8 @@
 
 **Original mathematician and animator: David A. Madore.**  
 **Original film:** [`03s01a` in *The Cubic Surfaces DVD*](http://www.madore.org/cubic-dvd/) (2006).  
-**Source copied and credited in:** [`isomorphisms/resolution/vendor/david-madore/cubic-dvd/`](https://github.com/isomorphisms/resolution/tree/main/vendor/david-madore/cubic-dvd).  
-**Original scene:** [`03s01a.pov`](https://github.com/isomorphisms/resolution/blob/main/vendor/david-madore/cubic-dvd/upstream/cubic-dvd/03s01a.pov).  
+**Source copied and credited in:** [`isomorphisms/resolution/vendor/david-madore/cubic-dvd/`](https://github.com/isomorphismes/resolution/tree/resolution/vendor/david-madore/cubic-dvd).  
+**Original scene:** [`03s01a.pov`](https://github.com/isomorphismes/resolution/blob/resolution/vendor/david-madore/cubic-dvd/upstream/cubic-dvd/03s01a.pov).  
 **This rendering core:** Christian Stussak's `jsurf` for IMAGINARY/SURFER, Apache License 2.0, see [`NOTICE`](../NOTICE).
 
 ## Mathematical object
@@ -27,7 +27,7 @@ displays a complex-analytic `E₆` rational double point after a holomorphic res
 | Engine | What is rendered | Camera / cut-off | Output |
 |---|---|---|---|
 | **SURFER / jsurf** | Actual zero set `F=0`, original CPU ray tracer by Christian Stussak | Orthographic, height `2.15`, unit-sphere clipping, fixed pitch, full yaw turn | [`madore-e6-surfer.mp4`](../renders/madore-e6/madore-e6-surfer.mp4) and [GIF](../renders/madore-e6/madore-e6-surfer.gif) (verified, 2026-10-09) |
-| **Madore's POV-Ray** | Thin `-10^-4 ≤ F ≤ 10^-4` volume clipped inside a radius-4 sphere, using his unmodified `03s01a.pov` | Perspective at `(0,5,-20)`, rotating object, fixed RGB lights | [POV-Ray film in `resolution`](https://github.com/isomorphisms/resolution/tree/main/renders/madore-e6) |
+| **Madore's POV-Ray** | Thin `-10^-4 ≤ F ≤ 10^-4` volume clipped inside a radius-4 sphere, using his unmodified `03s01a.pov` | Perspective at `(0,5,-20)`, rotating object, fixed RGB lights | [POV-Ray film in `resolution`](https://github.com/isomorphismes/resolution/tree/resolution/renders/madore-e6) |
 
 These videos deliberately are **not framewise image-equal**. They use different projection, clipping radius, lights, shading and surface thickness. They should display the same polynomial zero set up to the POV-Ray tolerance and clipping conventions.
 
