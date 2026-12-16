@@ -9,6 +9,24 @@ libraries. Their companion definitions are in `fdroid/srclibs`; copy those
 definitions alongside the application metadata when submitting to fdroiddata.
 The actual pinned fdroiddata/buildserver qualification copies them itself.
 
+## Buildserver availability
+
+The Docker launcher in [fdroid/run-fdroiddata-tests.sh](fdroid/run-fdroiddata-tests.sh)
+pins the Trixie registry digest used by
+[F-Droid's December 15 build](https://gitlab.com/fdroid/fdroiddata/-/jobs/19012876183).
+It pulls the Linux x86-64 image before starting the recipe, records its
+configuration ID, platform, image reference and source revision in
+`build/fdroiddata/buildserver-image.txt`, then runs that exact reference
+with automatic pulls disabled. This file identifies the input. Check the
+scanner and APK comparison results separately.
+
+If the upstream manifest expires, a registry mirror can serve the same
+manifest and layers. Set `FDROID_BUILDSERVER_IMAGE` to the mirrored
+repository followed by `@` and the reviewed digest. A replacement digest
+requires a reviewed launcher change and a new buildserver run. Obtain the
+registry digest from the upstream job's `with digest` field. Docker's
+local image ID identifies the image configuration and cannot replace it.
+
 ## Build entry point
 
 `make -f fdroid/Makefile release` is the release entry point for the F-Droid
