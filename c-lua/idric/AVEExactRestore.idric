@@ -1,0 +1,110 @@
+module AVEExactRestore
+
+import AVEPlatform
+import OrderedExpansion
+import RenderedBitmap
+
+%default covering
+
+-- Bounded test-fixture handoff only. This authority is the reviewed IB
+-- fixture and document hash, compiled into the app, not caller-supplied trust.
+-- Never interpret the synthetic arXiv identifier as an actual publication.
+export
+exact_action : Text
+exact_action = "org.algebraicvarietyexplorer.action.RESTORE_EXACT_SURFACE"
+
+export
+exact_extra : Text
+exact_extra = "org.algebraicvarietyexplorer.extra.EXACT_SURFACE_V1"
+
+export
+exact_source_formula : Text
+exact_source_formula = "x^4 - x*y^3 - z^4 + z = 0"
+
+export
+exact_expression : Text
+exact_expression = "x^4 - x*y^3 - z^4 + z"
+
+-- Single canonical ASCII value. No URL fetch, arbitrary equation, JSON
+-- parser, URI resolution or caller-controlled allocation is involved.
+-- Path-dependent source.tsv hashes belong in host evidence, not this wire.
+export
+exact_wire : Text
+exact_wire = "AVE-EXACT-1|isomorphisms/ib@e45d4cd328aab363b74160e0fe9878e4eb77c504:tests/fixtures/arxiv_site/html/2401.00001|2401.00001|math[1]|cb39fd3ab307be7dc6e96d8bd1ec2807935a491360d2a1eb5ac91226ab29ccd8|real|W=1|x^4 - x*y^3 - z^4 + z = 0|+1:4,0,0;-1:1,3,0;-1:0,0,4;+1:0,0,1|65x65|height=2|yaw=0|pitch=0|zoom=1|OG_1X1|unit-sphere|default|math-bottom-up"
+
+public export
+data ExactAdmission = OrdinaryLaunch | RestoreFixture | RefuseFixture
+
+-- TextUtils.equals is deliberately null-safe for absent/wrong-type extras.
+%foreign "dex:static:Landroid/text/TextUtils;:equals:(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Z"
+text_equals : Text → Text → Int32
+
+%foreign "dex:virtual:Landroid/content/Intent;:getAction:()Ljava/lang/String;"
+incoming_action : IntentReference → PrimIO Text
+
+%foreign "dex:virtual:Landroid/content/Intent;:getStringExtra:(Ljava/lang/String;)Ljava/lang/String;"
+incoming_text : IntentReference → Text → PrimIO Text
+
+export
+%foreign "dex:virtual:Landroid/app/Activity;:getIntent:()Landroid/content/Intent;"
+launch_intent : ActivityReference → PrimIO IntentReference
+
+export
+classify_exact_intent : IntentReference → IO ExactAdmission
+classify_exact_intent intent =
+  if reference_is_null (intent_object intent) ≟ 1 then pure OrdinaryLaunch else do
+    action ← primIO (incoming_action intent)
+    if text_equals exact_action action ≟ 0 then pure OrdinaryLaunch else do
+      payload ← primIO (incoming_text intent exact_extra)
+      pure (if text_equals exact_wire payload ≟ 1 then RestoreFixture else RefuseFixture)
+
+-- Saved instance state is framework-local. Never persist rejected caller
+-- input or replay the launch intent on Activity recreation.
+export
+restore_saved_fixture : BundleReference → IO ExactAdmission
+restore_saved_fixture saved = do
+  marker ← primIO (bundle_text saved "ave-exact-mode" "")
+  formula ← primIO (bundle_text saved "formula" "")
+  if marker ≟ "accepted-v1" then
+    pure (if formula ≟ exact_source_formula then RestoreFixture else RefuseFixture)
+  else pure (if marker ≟ "refused-v1" then RefuseFixture else OrdinaryLaunch)
+
+export
+exact_render_settings : RenderSettings
+exact_render_settings = RenderWith 65 65 Interactive 2.0 0.0 0.0 1.0
+
+-- Ordinary manual renders may retain the displayed exact equation after a
+-- gesture/edit; they are NOT source-bound restore requests. Only this one
+-- literal is lowered; the ordinary expression grammar remains unchanged.
+export
+render_expression : Text → Text
+render_expression raw = if raw ≟ exact_source_formula then exact_expression else raw
+
+term_present : ExpandedTerm → List ExpandedTerm → Bool
+term_present wanted [] = False
+term_present wanted (actual :: remaining) =
+  (wanted.coefficient ≟ actual.coefficient &&
+   wanted.x_exponent ≟ actual.x_exponent &&
+   wanted.y_exponent ≟ actual.y_exponent &&
+   wanted.z_exponent ≟ actual.z_exponent) || term_present wanted remaining
+
+terms_present : List ExpandedTerm → List ExpandedTerm → Bool
+terms_present [] actual = True
+terms_present (wanted :: remaining) actual =
+  term_present wanted actual && terms_present remaining actual
+
+same_terms : ExpandedPolynomial → List ExpandedTerm → Bool
+same_terms actual wanted =
+  length actual.terms ≟ length wanted && terms_present wanted actual.terms
+
+-- Test the checked Idric expansion, including all three derivatives, before
+-- any source-bound request can copy terms into the native prepared surface.
+export
+matches_exact_expansion : ExpandedSurface → Bool
+matches_exact_expansion expanded =
+  expanded.family_degree ≟ 4 &&
+  same_terms expanded.surface [OrderedTerm 1.0 4 0 0, OrderedTerm (-1.0) 1 3 0,
+    OrderedTerm (-1.0) 0 0 4, OrderedTerm 1.0 0 0 1] &&
+  same_terms expanded.gradient_x [OrderedTerm 4.0 3 0 0, OrderedTerm (-1.0) 0 3 0] &&
+  same_terms expanded.gradient_y [OrderedTerm (-3.0) 1 2 0] &&
+  same_terms expanded.gradient_z [OrderedTerm (-4.0) 0 0 3, OrderedTerm 1.0 0 0 0]

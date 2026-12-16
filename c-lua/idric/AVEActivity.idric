@@ -6,6 +6,7 @@ import AVEActivityState
 import AVEInteraction
 import AVEExamples
 import AVEExceptions
+import AVEExactRestore
 import AVERenderController
 import AVEPngExport
 import RenderSession
@@ -18,6 +19,7 @@ import OrderedExpansion
 %cg dex extends Landroid/app/Activity;
 %cg dex managed-field LIdric/Generated; state AVEActivityState.read_activity_phase AVEActivityState.write_activity_phase
 %cg dex override onCreate (Landroid/os/Bundle;)V create_activity
+%cg dex override onNewIntent (Landroid/content/Intent;)V receive_exact_intent
 %cg dex override before-parent onDestroy ()V destroy_activity
 %cg dex override onPause ()V pause_activity
 %cg dex override onSaveInstanceState (Landroid/os/Bundle;)V save_activity_state
@@ -125,6 +127,31 @@ install_controls activity state = do
   primIO (set_insets_listener controls.root (insets_listener activity))
   primIO (request_insets controls.root)
 
+-- A malformed extra can fail in Android's unparcelling before it returns
+-- a String. Never let that exception replace the already displayed Activity.
+admission_for_intent : IntentReference → IO ExactAdmission
+admission_for_intent intent = do
+  observed ← newIORef RefuseFixture
+  protect (do admission ← classify_exact_intent intent; writeIORef observed admission)
+    (\error ⇒ pure ())
+  readIORef observed
+
+show_exact_refusal : ActivityReference → IO ()
+show_exact_refusal activity = do
+  Just cell ← activity_state activity | Nothing ⇒ pure ()
+  state ← readIORef cell
+  if state.closed then pure () else
+    primIO (set_text state.controls.status "Exact fixture refused: invalid or unrecognized source binding")
+
+%export "dex:receive_exact_intent"
+receive_exact_intent : ActivityReference → IntentReference → IO ()
+receive_exact_intent activity intent = do
+  admission ← admission_for_intent intent
+  case admission of
+    OrdinaryLaunch ⇒ pure ()
+    RestoreFixture ⇒ request_exact_restore activity
+    RefuseFixture ⇒ show_exact_refusal activity
+
 initialize_activity : ActivityReference → BundleReference → IO ()
 initialize_activity activity saved = do
   phase ← newIORef Starting
@@ -162,7 +189,7 @@ initialize_activity activity saved = do
         let camera = initial_interaction
         let limits = BoundedExpansion 2147483647 2147483647
         cell ← newIORef (LiveActivity controls camera session render_worker file_worker limits
-          Nothing Nothing Nothing Nothing Nothing False)
+          Nothing Nothing Nothing Nothing Nothing False False)
         writeIORef phase (Ready cell)
         formula ← if reference_is_null (bundle_object saved) ≟ 1 then pure initial_formula
           else primIO (bundle_text saved "formula" initial_formula)
@@ -174,10 +201,24 @@ initialize_activity activity saved = do
           state ← readIORef cell
           let restored : Orientation = CameraOrientation yaw pitch zoom
           writeIORef cell ({ interaction := { camera := restored } state.interaction } state)
+        admission ← if reference_is_null (bundle_object saved) ≟ 1 then do
+          intent ← primIO (launch_intent activity)
+          admission_for_intent intent
+        else restore_saved_fixture saved
         state ← readIORef cell
-        install_controls activity state
-        first_frame ← primIO (capture_runnable (request_render activity Final))
-        _ ← primIO (post_view (image_view controls.image) first_frame)
+        let blocked = case admission of OrdinaryLaunch ⇒ False; _ ⇒ True
+        let initialized = { automatic_render_blocked := blocked } state
+        writeIORef cell initialized
+        install_controls activity initialized
+        case admission of
+          OrdinaryLaunch ⇒ do
+            first_frame ← primIO (capture_runnable (do
+              latest ← readIORef cell
+              if latest.automatic_render_blocked then pure () else request_render activity Final))
+            _ ← primIO (post_view (image_view controls.image) first_frame)
+            pure ()
+          RestoreFixture ⇒ request_exact_restore activity
+          RefuseFixture ⇒ show_exact_refusal activity
         writeIORef committed True
 
 %export "dex:create_activity"
@@ -204,6 +245,12 @@ save_activity_state activity bundle = do
   primIO (put_bundle_double bundle "yaw" state.interaction.camera.yaw)
   primIO (put_bundle_double bundle "pitch" state.interaction.camera.pitch)
   primIO (put_bundle_double bundle "zoom" state.interaction.camera.zoom)
+  let mode : Text = if not state.automatic_render_blocked then "" else
+        case state.accepted of
+          Nothing ⇒ "refused-v1"
+          Just frame ⇒ if frame.exact_restore && formula ≟ exact_source_formula
+            then "accepted-v1" else ""
+  primIO (put_bundle_text bundle "ave-exact-mode" mode)
 
 %export "dex:receive_editor_action"
 receive_editor_action : ActivityReference → TextViewReference → Int32 → KeyEventReference → IO Bool
@@ -292,7 +339,7 @@ receive_layout activity view left top right bottom old_left old_top old_right ol
   state ← readIORef cell
   let width = right - left
   let height = bottom - top
-  if state.closed || width ≤ 0 || height ≤ 0 then pure () else
+  if state.closed || state.automatic_render_blocked || width ≤ 0 || height ≤ 0 then pure () else
     if width ≟ old_right - old_left && height ≟ old_bottom - old_top then pure ()
       else request_render activity Final
 

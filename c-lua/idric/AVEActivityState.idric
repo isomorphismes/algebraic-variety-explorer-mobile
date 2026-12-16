@@ -52,6 +52,7 @@ record RenderRequest where
   formula : Text
   settings : RenderSettings
   preparation_limits : ExpansionLimits
+  exact_restore : Bool
 
 public export
 record AcceptedFrame where
@@ -61,6 +62,7 @@ record AcceptedFrame where
   bitmap : RenderedBitmap
   degree : Int32
   elapsed_milliseconds : Int64
+  exact_restore : Bool
 
 public export
 record ActivityState where
@@ -77,6 +79,7 @@ record ActivityState where
   active_future : Maybe FutureReference
   pending_request : Maybe RenderRequest
   closed : Bool
+  automatic_render_blocked : Bool
 
 public export
 data ActivityPhase = Starting | Ready (IORef ActivityState)
