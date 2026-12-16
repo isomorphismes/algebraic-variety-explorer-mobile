@@ -3,6 +3,7 @@
 # This is the reference oracle, never the candidate compiler/application path.
 if (len(ARGV) !== 2) { echo 'usage: grease reference.grease REPOSITORY FRESH_OUTPUT' >&2; exit 2 }
 var repository = ARGV[0]
+var reference = "$repository/java-reference"
 var output = ARGV[1]
 if (repository[0] !== '/' or output[0] !== '/') { echo 'FAIL absolute paths required' >&2; exit 2 }
 if test -e "$output" { echo 'FAIL refusing reused reference output' >&2; exit 1 }
@@ -11,10 +12,10 @@ command -v rg
 var grease = $(command -v grease)
 mkdir -p "$output"
 git -C "$repository" rev-parse HEAD > "$output/source-commit.txt"
-sha256sum "$repository/AlgebraicExpression.g" "$repository/AlgebraicExpressionWalker.g" \
-  "$repository/AlgebraicExpressionLexer.java" "$repository/AlgebraicExpressionParser.java" \
-  "$repository/AlgebraicExpressionWalker.java" "$repository/DoubleValue.java" \
-  "$repository/ValueCalculator.java" > "$output/sources.sha256"
+sha256sum "$reference/AlgebraicExpression.g" "$reference/AlgebraicExpressionWalker.g" \
+  "$reference/AlgebraicExpressionLexer.java" "$reference/AlgebraicExpressionParser.java" \
+  "$reference/AlgebraicExpressionWalker.java" "$reference/DoubleValue.java" \
+  "$reference/ValueCalculator.java" > "$output/sources.sha256"
 var preview_status = 0
 proc preview(name, formula) {
   try {

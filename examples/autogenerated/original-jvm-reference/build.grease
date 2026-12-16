@@ -25,8 +25,16 @@ if (len(preview) === 0 or preview[0] !== '/') {
 }
 test $(git -C "$repository" rev-parse --show-toplevel) = $(realpath "$repository")
 test -s "$repository/dependencies.lock"
-test -s "$repository/JsurfCoreTest.test.java"
-test -s "$repository/JsurfPreview.test.java"
+var reference = "$repository/java-reference"
+if ! test -e "$reference/.git" {
+  echo 'FAIL initialize the Java reference with git submodule update --init java-reference' >&2
+  exit 1
+}
+var reference_revision = $(git -C "$repository" rev-parse HEAD:java-reference)
+test $(git -C "$reference" rev-parse HEAD) = "$reference_revision"
+test -z "$(git -C "$reference" status --porcelain --untracked-files=all)"
+test -s "$reference/JsurfCoreTest.test.java"
+test -s "$reference/JsurfPreview.test.java"
 var grease = $(command -v grease)
 var javac = ''
 var java = ''
@@ -53,13 +61,14 @@ var jars = "$dependency_evidence/antlr-runtime-3.4.jar:$dependency_evidence/vecm
 rm -rf -- "$work"
 mkdir -p "$work/classes" "$work/sources"
 git -C "$repository" rev-parse HEAD > "$work/source-revision.txt"
+printf '%s\n' "$reference_revision" > "$work/java-reference-revision.txt"
 printf '%s\n' "$javac_version" > "$work/javac-version.txt"
 printf '%s\n' "$java_version" > "$work/java-version.txt"
 sha256sum "$javac" "$java" > "$work/tools.sha256"
 cp "$dependency_evidence/verified.tsv" "$work/dependencies.tsv"
 var sources = []
 setglobal ENV.LC_ALL = 'C'
-for source in (io.glob(repository ++ '/*.java')) {
+for source in (io.glob(reference ++ '/*.java')) {
   try { rg -q '^package de[.]mfo[.]jsurf[.]' "$source" }
   var selected = _error.code
   if (selected === 0) {
@@ -69,9 +78,9 @@ for source in (io.glob(repository ++ '/*.java')) {
   }
 }
 if (len(sources) === 0) { echo 'FAIL no original jsurf sources selected' >&2; exit 1 }
-call sources->append("$repository/SurfaceExample.java")
-call sources->append("$repository/SurfaceExamples.java")
-for source in (io.glob(repository ++ '/*.test.java')) {
+call sources->append("$reference/SurfaceExample.java")
+call sources->append("$reference/SurfaceExamples.java")
+for source in (io.glob(reference ++ '/*.test.java')) {
   var name = $(basename "$source" .test.java)
   cp "$source" "$work/sources/$name.java"
   call sources->append("$work/sources/$name.java")
