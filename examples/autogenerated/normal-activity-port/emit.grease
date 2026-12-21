@@ -32,7 +32,7 @@ git -C "$repository" rev-parse HEAD > "$output/repository-head.txt"
 git -C "$repository" status --porcelain > "$output/repository-status.txt"
 sha256sum "$compiler" "$driver" "$baksmali" "$smali" \
   "$output/layout.activity_idric.xml" "$output/values.idric_examples.xml" > "$output/inputs.sha256"
-for name in AVEActivity.idric AVEActivityState.idric AVEExamples.idric AVEExceptions.idric \
+for name in AVEActivity.idric AVEActivityState.idric AVEExamples.idric AVEExceptions.idric AVEExactRestore.idric \
   AVEInteraction.idric AVEPlatform.idric AVEPngExport.idric AVERenderController.idric \
   AVEStatus.idric AlgebraicExpression.idric PolynomialQualification.idric \
   CoefficientArithmetic.idr CoefficientValue.idric PreparedFormula.idric \
@@ -77,6 +77,7 @@ for declaration in '.implements Landroid/view/View$OnLayoutChangeListener;' \
   '.implements Landroid/view/ScaleGestureDetector$OnScaleGestureListener;' \
   '.method public onCreate(Landroid/os/Bundle;)V' '.method public onDestroy()V' \
   '.method public onPause()V' '.method public onSaveInstanceState(Landroid/os/Bundle;)V' \
+  '.method public onNewIntent(Landroid/content/Intent;)V' \
   '.method public onActivityResult(IILandroid/content/Intent;)V' \
   '.method public onLayoutChange(Landroid/view/View;IIIIIIII)V' \
   '.method public onEditorAction(Landroid/widget/TextView;ILandroid/view/KeyEvent;)Z' \
