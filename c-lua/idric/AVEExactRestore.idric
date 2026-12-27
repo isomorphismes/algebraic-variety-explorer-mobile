@@ -1,6 +1,7 @@
 module AVEExactRestore
 
 import AVEPlatform
+import CoefficientValue
 import OrderedExpansion
 import RenderedBitmap
 
@@ -65,9 +66,11 @@ restore_saved_fixture : BundleReference → IO ExactAdmission
 restore_saved_fixture saved = do
   marker ← primIO (bundle_text saved "ave-exact-mode" "")
   formula ← primIO (bundle_text saved "formula" "")
-  if marker ≟ "accepted-v1" then
-    pure (if formula ≟ exact_source_formula then RestoreFixture else RefuseFixture)
-  else pure (if marker ≟ "refused-v1" then RefuseFixture else OrdinaryLaunch)
+  case marker of
+    "accepted-v1" ⇒ pure (if formula ≟ exact_source_formula then RestoreFixture else RefuseFixture)
+    "pending-v1" ⇒ pure RestoreFixture
+    "refused-v1" ⇒ pure RefuseFixture
+    _ ⇒ pure OrdinaryLaunch
 
 export
 exact_render_settings : RenderSettings
@@ -93,9 +96,12 @@ terms_present [] actual = True
 terms_present (wanted :: remaining) actual =
   term_present wanted actual && terms_present remaining actual
 
+-- Ordered expansion retains zero monomials, including derivatives of
+-- unrelated coordinates. Compare only the sparse support, with exact signs.
 same_terms : ExpandedPolynomial → List ExpandedTerm → Bool
 same_terms actual wanted =
-  length actual.terms ≟ length wanted && terms_present wanted actual.terms
+  let nonzero = filter (\term ⇒ not (term.coefficient ≟ 0.0)) actual.terms
+  in length nonzero ≟ length wanted && terms_present wanted nonzero
 
 -- Test the checked Idric expansion, including all three derivatives, before
 -- any source-bound request can copy terms into the native prepared surface.

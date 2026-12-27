@@ -140,7 +140,12 @@ show_exact_refusal : ActivityReference → IO ()
 show_exact_refusal activity = do
   Just cell ← activity_state activity | Nothing ⇒ pure ()
   state ← readIORef cell
-  if state.closed then pure () else
+  if state.closed then pure () else do
+    -- A refusal supersedes pending work, including a completed frame whose
+    -- UI callback is still queued. Leave the last committed frame intact.
+    _ ← begin_render_epoch state.session
+    writeIORef cell ({ pending_request := Nothing, active_request := Nothing,
+      active_future := Nothing, automatic_render_blocked := True } state)
     primIO (set_text state.controls.status "Exact fixture refused: invalid or unrecognized source binding")
 
 %export "dex:receive_exact_intent"
@@ -201,12 +206,15 @@ initialize_activity activity saved = do
           state ← readIORef cell
           let restored : Orientation = CameraOrientation yaw pitch zoom
           writeIORef cell ({ interaction := { camera := restored } state.interaction } state)
-        admission ← if reference_is_null (bundle_object saved) ≟ 1 then do
-          intent ← primIO (launch_intent activity)
-          admission_for_intent intent
-        else restore_saved_fixture saved
+        admission ← case reference_is_null (bundle_object saved) of
+          1 ⇒ do
+            intent ← primIO (launch_intent activity)
+            admission_for_intent intent
+          _ ⇒ restore_saved_fixture saved
         state ← readIORef cell
-        let blocked = case admission of OrdinaryLaunch ⇒ False; _ ⇒ True
+        let blocked = case admission of
+              OrdinaryLaunch ⇒ False
+              _ ⇒ True
         let initialized = { automatic_render_blocked := blocked } state
         writeIORef cell initialized
         install_controls activity initialized
@@ -245,7 +253,13 @@ save_activity_state activity bundle = do
   primIO (put_bundle_double bundle "yaw" state.interaction.camera.yaw)
   primIO (put_bundle_double bundle "pitch" state.interaction.camera.pitch)
   primIO (put_bundle_double bundle "zoom" state.interaction.camera.zoom)
+  let in_flight = case state.pending_request of
+        Just next ⇒ next.exact_restore
+        Nothing ⇒ case state.active_request of
+          Just active ⇒ active.exact_restore
+          Nothing ⇒ False
   let mode : Text = if not state.automatic_render_blocked then "" else
+        if in_flight then "pending-v1" else
         case state.accepted of
           Nothing ⇒ "refused-v1"
           Just frame ⇒ if frame.exact_restore && formula ≟ exact_source_formula

@@ -268,6 +268,19 @@
   :snapshot
     invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->snapshot()V
     goto :done
+  :warm_exact
+    const/4 v1, 0
+    goto :send
+  :wrong_sign
+    const/4 v1, 1
+  :send
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->exactIntent(Z)Landroid/content/Intent;
+    move-result-object v1
+    const/high16 v2, 0x20000000
+    invoke-virtual {v1, v2}, Landroid/content/Intent;->addFlags(I)Landroid/content/Intent;
+    iget-object v2, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->activity:Landroid/app/Activity;
+    invoke-virtual {v2, v1}, Landroid/app/Activity;->startActivity(Landroid/content/Intent;)V
+    goto :done
   :blank_bitmap
     # Observer sensitivity control only: change the real ImageView after a
     # completed real frame, then reuse its ordinary full-pixel assertion.
@@ -310,6 +323,8 @@
       :snapshot
       :blank_bitmap
       :close_only
+      :warm_exact
+      :wrong_sign
     .end packed-switch
 .end method
 
@@ -932,6 +947,244 @@
     return-void
 .end method
 
+.method private recreateAndBind()V
+    .registers 11
+    # The new instance is reported by the same framework Application that
+    # creates/resumes/destroys it. ActivityMonitor observes starts, and is not
+    # an independent recreation observer on the API23 floor.
+    iget-object v5, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->activity:Landroid/app/Activity;
+    invoke-virtual {v5}, Landroid/app/Activity;->getApplication()Landroid/app/Application;
+    move-result-object v4
+    const/4 v0, 0
+    iput-object v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedActivity:Landroid/app/Activity;
+    iput-boolean v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedResumed:Z
+    iput-boolean v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->previousDestroyed:Z
+    invoke-virtual {v4, p0}, Landroid/app/Application;->registerActivityLifecycleCallbacks(Landroid/app/Application$ActivityLifecycleCallbacks;)V
+    const/4 v0, 6
+    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    const/4 v0, 0
+  :recreate_poll
+    # Idle synchronization also makes the main-thread callback observations
+    # visible on the instrumentation thread without inspecting private state.
+    invoke-virtual {p0}, Landroid/app/Instrumentation;->waitForIdleSync()V
+    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedActivity:Landroid/app/Activity;
+    iget-boolean v8, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedResumed:Z
+    iget-boolean v9, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->previousDestroyed:Z
+    if-eqz v1, :recreate_wait
+    if-eq v1, v5, :recreate_wait
+    if-eqz v8, :recreate_wait
+    if-eqz v9, :recreate_wait
+    goto :recreate_observed
+  :recreate_wait
+    const/16 v6, 450
+    if-ge v0, v6, :recreate_timeout
+    const-wide/16 v6, 200
+    invoke-static {v6, v7}, Landroid/os/SystemClock;->sleep(J)V
+    add-int/lit8 v0, v0, 1
+    goto :recreate_poll
+  :recreate_timeout
+    invoke-virtual {v4, p0}, Landroid/app/Application;->unregisterActivityLifecycleCallbacks(Landroid/app/Application$ActivityLifecycleCallbacks;)V
+    const/4 v0, 0
+    const-string v8, "framework recreation must supply a distinct resumed Activity and destroy the predecessor"
+    invoke-static {v0, v8}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+  :recreate_observed
+    invoke-virtual {v4, p0}, Landroid/app/Application;->unregisterActivityLifecycleCallbacks(Landroid/app/Application$ActivityLifecycleCallbacks;)V
+    iput-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->activity:Landroid/app/Activity;
+    invoke-virtual {p0}, Landroid/app/Instrumentation;->waitForIdleSync()V
+    const/4 v0, 0
+    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    invoke-virtual {v5}, Landroid/app/Activity;->isDestroyed()Z
+    move-result v0
+    const-string v1, "recreated prior Activity must be destroyed"
+    invoke-static {v0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    return-void
+.end method
+
+# Test-only API34 intent sender. Keep this fixture independent of app constants.
+.method private exactIntent(Z)Landroid/content/Intent;
+    .registers 6
+    new-instance v0, Landroid/content/Intent;
+    const-string v1, "org.algebraicvarietyexplorer.action.RESTORE_EXACT_SURFACE"
+    invoke-direct {v0, v1}, Landroid/content/Intent;-><init>(Ljava/lang/String;)V
+    const-string v1, "org.algebraicvarietyexplorer"
+    const-string v2, "org.algebraicvarietyexplorer.AVEActivity"
+    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->setClassName(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+    const-string v1, "AVE-EXACT-1|isomorphisms/ib@e45d4cd328aab363b74160e0fe9878e4eb77c504:tests/fixtures/arxiv_site/html/2401.00001|2401.00001|math[1]|cb39fd3ab307be7dc6e96d8bd1ec2807935a491360d2a1eb5ac91226ab29ccd8|real|W=1|x^4 - x*y^3 - z^4 + z = 0|+1:4,0,0;-1:1,3,0;-1:0,0,4;+1:0,0,1|65x65|height=2|yaw=0|pitch=0|zoom=1|OG_1X1|unit-sphere|default|math-bottom-up"
+    if-eqz p1, :put
+    const-string v2, "- z^4"
+    const-string v3, "+ z^4"
+    invoke-virtual {v1, v2, v3}, Ljava/lang/String;->replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;
+    move-result-object v1
+  :put
+    const-string v2, "org.algebraicvarietyexplorer.extra.EXACT_SURFACE_V1"
+    invoke-virtual {v0, v2, v1}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+    return-object v0
+.end method
+
+# A new Activity in the instrumented process, distinct from the adb cold
+# process launch. Warm deliveries use startActivity, never a callback call.
+.method private openFresh(Landroid/content/Intent;)V
+    .registers 4
+    const/high16 v0, 0x10000000
+    invoke-virtual {p1, v0}, Landroid/content/Intent;->addFlags(I)Landroid/content/Intent;
+    invoke-virtual {p0, p1}, Landroid/app/Instrumentation;->startActivitySync(Landroid/content/Intent;)Landroid/app/Activity;
+    move-result-object v0
+    iput-object v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->activity:Landroid/app/Activity;
+    invoke-virtual {p0}, Landroid/app/Instrumentation;->waitForIdleSync()V
+    const/4 v0, 0
+    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    return-void
+.end method
+
+.method private finishExact()V
+    .registers 3
+    invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->cleanupActivity()V
+    iget-object v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->cleanupState:Ljava/lang/String;
+    const-string v1, "destroyed"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    const-string v1, "prior exact-test Activity did not finish"
+    invoke-static {v0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    return-void
+.end method
+
+# Sample the actual editor, status and Bitmap together on the main thread.
+.method private waitExact(ZLandroid/graphics/Bitmap;)V
+    .registers 11
+    const-string v0, "Exact fixture restored (65x65 OG_1X1)"
+    if-eqz p1, :start
+    const-string v0, "Exact fixture refused: invalid or unrecognized source binding"
+  :start
+    const/16 v1, 450
+  :poll
+    const/16 v2, 8
+    invoke-direct {p0, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    iget-object v2, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedStatus:Ljava/lang/String;
+    invoke-virtual {v0, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v3
+    if-nez v3, :check
+    add-int/lit8 v1, v1, -1
+    if-lez v1, :timeout
+    const-wide/16 v4, 200
+    invoke-static {v4, v5}, Landroid/os/SystemClock;->sleep(J)V
+    goto :poll
+  :timeout
+    new-instance v3, Ljava/lang/AssertionError;
+    invoke-direct {v3, v2}, Ljava/lang/AssertionError;-><init>(Ljava/lang/Object;)V
+    throw v3
+  :check
+    const-string v0, "x^4 - x*y^3 - z^4 + z = 0"
+    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedFormula:Ljava/lang/String;
+    invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    const-string v1, "expected the exact source formula in the live editor"
+    invoke-static {v0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    iget-object v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedPixels:[I
+    invoke-static {v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->actualPixels([I)V
+    iget-object v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedBitmap:Landroid/graphics/Bitmap;
+    const/4 v1, 0
+    if-nez p1, :dimensions
+    if-eq v0, p2, :verify
+  :dimensions
+    const/16 v2, 65
+    invoke-virtual {v0}, Landroid/graphics/Bitmap;->getWidth()I
+    move-result v3
+    if-ne v2, v3, :verify
+    invoke-virtual {v0}, Landroid/graphics/Bitmap;->getHeight()I
+    move-result v3
+    if-ne v2, v3, :verify
+    const/4 v1, 1
+  :verify
+    const-string v0, "accepted exact frame needs a new 65x65 ImageView Bitmap"
+    invoke-static {v1, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    return-void
+.end method
+
+.method private exactScenarios(Landroid/os/Bundle;)V
+    .registers 10
+    # Fresh exact Activity. Keep the actual sampled pixels across destruction.
+    const/4 v0, 0
+    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->exactIntent(Z)Landroid/content/Intent;
+    move-result-object v1
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->openFresh(Landroid/content/Intent;)V
+    invoke-direct {p0, v0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
+    iget-object v4, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedPixels:[I
+    invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->finishExact()V
+
+    # Start a different Activity from MAIN. Replaying its original intent
+    # during recreation would incorrectly return to the sphere.
+    new-instance v1, Landroid/content/Intent;
+    const-string v2, "android.intent.action.MAIN"
+    invoke-direct {v1, v2}, Landroid/content/Intent;-><init>(Ljava/lang/String;)V
+    const-string v2, "org.algebraicvarietyexplorer"
+    const-string v3, "org.algebraicvarietyexplorer.AVEActivity"
+    invoke-virtual {v1, v2, v3}, Landroid/content/Intent;->setClassName(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->openFresh(Landroid/content/Intent;)V
+    invoke-direct {p0, v0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitFrame(ZLandroid/graphics/Bitmap;)V
+    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedFormula:Ljava/lang/String;
+    const-string v2, "x^2+y^2+z^2-0.64"
+    invoke-virtual {v2, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    const-string v2, "warm exact launch must start from the ordinary sphere"
+    invoke-static {v1, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedPixels:[I
+    invoke-static {v1, v4}, Ljava/util/Arrays;->equals([I[I)Z
+    move-result v1
+    xor-int/lit8 v1, v1, 1
+    const-string v2, "warm baseline must differ from exact pixels"
+    invoke-static {v1, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+
+    iget-object v3, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedBitmap:Landroid/graphics/Bitmap;
+    const/16 v1, 11
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    invoke-direct {p0, v0, v3}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
+    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedPixels:[I
+    invoke-static {v1, v4}, Ljava/util/Arrays;->equals([I[I)Z
+    move-result v1
+    const-string v2, "warm launch differs from fresh exact pixels"
+    invoke-static {v1, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+
+    iget-object v3, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedBitmap:Landroid/graphics/Bitmap;
+    invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreateAndBind()V
+    invoke-direct {p0, v0, v3}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
+    iget-object v5, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedPixels:[I
+    invoke-static {v5, v4}, Ljava/util/Arrays;->equals([I[I)Z
+    move-result v1
+    const-string v2, "recreated exact pixels differ from the fresh and warm frames"
+    invoke-static {v1, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+
+    # Wrong-sign warm request must be explicitly refused on that same
+    # Activity, with its actual editor, Bitmap identity and pixels preserved.
+    iget-object v3, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedBitmap:Landroid/graphics/Bitmap;
+    const/16 v1, 12
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    const/4 v1, 1
+    invoke-direct {p0, v1, v3}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
+    invoke-direct {p0, v3, v5}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->retained(Landroid/graphics/Bitmap;[I)V
+    invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->finishExact()V
+
+    # Return the recreated ImageView's ARGB words, big-endian, in getPixels
+    # row order. The other three observed arrays matched it in full above.
+    array-length v0, v5
+    mul-int/lit8 v0, v0, 4
+    invoke-static {v0}, Ljava/nio/ByteBuffer;->allocate(I)Ljava/nio/ByteBuffer;
+    move-result-object v0
+    invoke-virtual {v0}, Ljava/nio/ByteBuffer;->asIntBuffer()Ljava/nio/IntBuffer;
+    move-result-object v1
+    invoke-virtual {v1, v5}, Ljava/nio/IntBuffer;->put([I)Ljava/nio/IntBuffer;
+    invoke-virtual {v0}, Ljava/nio/ByteBuffer;->array()[B
+    move-result-object v0
+    const/4 v1, 2
+    invoke-static {v0, v1}, Landroid/util/Base64;->encodeToString([BI)Ljava/lang/String;
+    move-result-object v0
+    const-string v1, "exact_argb_base64"
+    invoke-virtual {p1, v1, v0}, Landroid/os/Bundle;->putString(Ljava/lang/String;Ljava/lang/String;)V
+    const-string v0, "exact_restore"
+    const-string v1, "PASS cold warm recreation refusal 65x65 ImageView pixels"
+    invoke-virtual {p1, v0, v1}, Landroid/os/Bundle;->putString(Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+.end method
+
 .method private scenarios()V
     .registers 14
     new-instance v0, Landroid/content/Intent;
@@ -1049,50 +1302,8 @@
     invoke-direct {p0, v2, v3}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->retained(Landroid/graphics/Bitmap;[I)V
     invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->count()V
     invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->positivePng()V
-    # The new instance is reported by the same framework Application that
-    # creates/resumes/destroys it. ActivityMonitor observes starts, and is not
-    # an independent recreation observer on the API23 floor.
-    iget-object v5, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->activity:Landroid/app/Activity;
-    invoke-virtual {v5}, Landroid/app/Activity;->getApplication()Landroid/app/Application;
-    move-result-object v4
+    invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreateAndBind()V
     const/4 v0, 0
-    iput-object v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedActivity:Landroid/app/Activity;
-    iput-boolean v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedResumed:Z
-    iput-boolean v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->previousDestroyed:Z
-    invoke-virtual {v4, p0}, Landroid/app/Application;->registerActivityLifecycleCallbacks(Landroid/app/Application$ActivityLifecycleCallbacks;)V
-    const/4 v0, 6
-    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
-    const/4 v0, 0
-  :recreate_poll
-    # Idle synchronization also makes the main-thread callback observations
-    # visible on the instrumentation thread without inspecting private state.
-    invoke-virtual {p0}, Landroid/app/Instrumentation;->waitForIdleSync()V
-    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedActivity:Landroid/app/Activity;
-    iget-boolean v8, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->recreatedResumed:Z
-    iget-boolean v9, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->previousDestroyed:Z
-    if-eqz v1, :recreate_wait
-    if-eq v1, v5, :recreate_wait
-    if-eqz v8, :recreate_wait
-    if-eqz v9, :recreate_wait
-    goto :recreate_observed
-  :recreate_wait
-    const/16 v6, 450
-    if-ge v0, v6, :recreate_timeout
-    const-wide/16 v6, 200
-    invoke-static {v6, v7}, Landroid/os/SystemClock;->sleep(J)V
-    add-int/lit8 v0, v0, 1
-    goto :recreate_poll
-  :recreate_timeout
-    invoke-virtual {v4, p0}, Landroid/app/Application;->unregisterActivityLifecycleCallbacks(Landroid/app/Application$ActivityLifecycleCallbacks;)V
-    const/4 v0, 0
-    const-string v8, "framework recreation must supply a distinct resumed Activity and destroy the predecessor"
-    invoke-static {v0, v8}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
-  :recreate_observed
-    invoke-virtual {v4, p0}, Landroid/app/Application;->unregisterActivityLifecycleCallbacks(Landroid/app/Application$ActivityLifecycleCallbacks;)V
-    iput-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->activity:Landroid/app/Activity;
-    invoke-virtual {p0}, Landroid/app/Instrumentation;->waitForIdleSync()V
-    const/4 v0, 0
-    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
     invoke-direct {p0, v0, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitFrame(ZLandroid/graphics/Bitmap;)V
     iget-object v0, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedFormula:Ljava/lang/String;
     const-string v1, "(x^2+y^2+z^2+0.36)^2-1.69*(x^2+y^2)"
@@ -1104,10 +1315,6 @@
     invoke-static {v0, v3}, Ljava/util/Arrays;->equals([I[I)Z
     move-result v0
     const-string v1, "recreated frame must reproduce the prior formula and camera pixels"
-    invoke-static {v0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
-    invoke-virtual {v5}, Landroid/app/Activity;->isDestroyed()Z
-    move-result v0
-    const-string v1, "recreated prior Activity must be destroyed"
     invoke-static {v0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
     invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->count()V
     const/4 v0, 7
@@ -1189,6 +1396,11 @@
     iget v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->completed:I
     const/16 v2, 9
     if-ne v1, v2, :wrong_count
+    sget v1, Landroid/os/Build$VERSION;->SDK_INT:I
+    const/16 v2, 34
+    if-ne v1, v2, :ordinary_pass
+    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->exactScenarios(Landroid/os/Bundle;)V
+  :ordinary_pass
     const-string v1, "ave_observer_result"
     const-string v2, "PASS Explorer installed checked-DEX Activity"
     invoke-virtual {v0, v1, v2}, Landroid/os/Bundle;->putString(Ljava/lang/String;Ljava/lang/String;)V

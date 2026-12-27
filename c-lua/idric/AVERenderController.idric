@@ -95,15 +95,13 @@ mutual
               message ← if request.exact_restore then pure "Exact fixture restored (65x65 OG_1X1)"
                 else complete_status state.controls.resources state.controls.identifiers.complete_status
                   frame.degree frame.elapsed_milliseconds
-              if request.exact_restore then
+              if not request.exact_restore then pure () else
                 primIO (set_text (edit_text_view state.controls.editor) exact_source_formula)
-              else pure ()
               primIO (set_text state.controls.status message)
               primIO (set_bitmap state.controls.image frame.bitmap)
               latest ← readIORef cell
-              let camera = if request.exact_restore then
+              let camera = if not request.exact_restore then latest.interaction else
                     { camera := CameraOrientation 0.0 0.0 1.0 } latest.interaction
-                  else latest.interaction
               writeIORef cell ({ accepted := Just frame, interaction := camera } latest)
               writeIORef committed True
               case state.accepted of
@@ -112,10 +110,9 @@ mutual
               (\error ⇒ do
                 accepted ← readIORef committed
                 if accepted then pure () else do
-                  if request.exact_restore then
+                  if not request.exact_restore then pure () else
                     protect (primIO (set_text (edit_text_view state.controls.editor) old_text))
                       (\rollback ⇒ primIO (add_suppressed error rollback))
-                  else pure ()
                   case state.accepted of
                     Nothing ⇒ pure ()
                     Just previous ⇒ protect (primIO (set_bitmap state.controls.image previous.bitmap))
