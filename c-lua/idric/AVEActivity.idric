@@ -143,7 +143,7 @@ show_exact_refusal activity = do
   if state.closed then pure () else do
     -- A refusal supersedes pending work, including a completed frame whose
     -- UI callback is still queued. Leave the last committed frame intact.
-    _ ← begin_render_epoch state.session
+    _ ← cancel_render_session state.session
     writeIORef cell ({ pending_request := Nothing, active_request := Nothing,
       active_future := Nothing, automatic_render_blocked := True } state)
     primIO (set_text state.controls.status "Exact fixture refused: invalid or unrecognized source binding")

@@ -13,6 +13,7 @@
 .field private about:Landroid/view/View;
 .field private root:Landroid/view/View;
 .field private mode:I
+.field private refusalIndex:I
 .field private uiError:Ljava/lang/Throwable;
 .field private observedBitmap:Landroid/graphics/Bitmap;
 .field private observedPixels:[I
@@ -268,6 +269,11 @@
   :snapshot
     invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->snapshot()V
     goto :done
+  :other_refusal
+    iget v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->refusalIndex:I
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->refusalIntent(I)Landroid/content/Intent;
+    move-result-object v1
+    goto :single_top
   :warm_exact
     const/4 v1, 0
     goto :send
@@ -276,6 +282,7 @@
   :send
     invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->exactIntent(Z)Landroid/content/Intent;
     move-result-object v1
+  :single_top
     const/high16 v2, 0x20000000
     invoke-virtual {v1, v2}, Landroid/content/Intent;->addFlags(I)Landroid/content/Intent;
     iget-object v2, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->activity:Landroid/app/Activity;
@@ -325,6 +332,7 @@
       :close_only
       :warm_exact
       :wrong_sign
+      :other_refusal
     .end packed-switch
 .end method
 
@@ -1021,6 +1029,91 @@
     return-object v0
 .end method
 
+# Keep indices and extra values in lockstep with exact-intent-smoke.py.
+# Case 0 uses exactIntent(true). Each of the other eleven starts from a new
+# valid Intent, so removed or incorrectly typed extras cannot leak across cases.
+.method private refusalIntent(I)Landroid/content/Intent;
+    .registers 8
+    const/4 v0, 0
+    invoke-direct {p0, v0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->exactIntent(Z)Landroid/content/Intent;
+    move-result-object v0
+    const-string v1, "org.algebraicvarietyexplorer.extra.EXACT_SURFACE_V1"
+    invoke-virtual {v0, v1}, Landroid/content/Intent;->getStringExtra(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v2
+    packed-switch p1, :refusal_cases
+    new-instance v3, Ljava/lang/AssertionError;
+    const-string v4, "unknown exact refusal index"
+    invoke-direct {v3, v4}, Ljava/lang/AssertionError;-><init>(Ljava/lang/Object;)V
+    throw v3
+  :wrong_exponent
+    const-string v3, "y^3"
+    const-string v4, "y^2"
+    goto :mutate
+  :wrong_source
+    const-string v3, "cb39fd3ab307be7dc6e96d8bd1ec2807935a491360d2a1eb5ac91226ab29ccd8"
+    const-string v4, "0000000000000000000000000000000000000000000000000000000000000000"
+    goto :mutate
+  :wrong_chart
+    const-string v3, "W=1"
+    const-string v4, "W=0"
+    goto :mutate
+  :wrong_domain
+    const-string v3, "|real|"
+    const-string v4, "|complex|"
+    goto :mutate
+  :wrong_settings
+    const-string v3, "zoom=1"
+    const-string v4, "zoom=1.5"
+    goto :mutate
+  :bad_version
+    const-string v3, "AVE-EXACT-1"
+    const-string v4, "AVE-EXACT-2"
+    goto :mutate
+  :wrong_sparse
+    const-string v3, "-1:0,0,4"
+    const-string v4, "+1:0,0,4"
+  :mutate
+    invoke-virtual {v2, v3, v4}, Ljava/lang/String;->replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;
+    move-result-object v2
+    goto :put
+  :malformed
+    const-string v2, "{not valid JSON"
+    goto :put
+  :missing
+    invoke-virtual {v0, v1}, Landroid/content/Intent;->removeExtra(Ljava/lang/String;)V
+    return-object v0
+  :wrong_type
+    const/4 v3, 1
+    invoke-virtual {v0, v1, v3}, Landroid/content/Intent;->putExtra(Ljava/lang/String;I)Landroid/content/Intent;
+    return-object v0
+  :oversized
+    const/16 v3, 1024
+    new-array v3, v3, [C
+    const/16 v4, 120
+    invoke-static {v3, v4}, Ljava/util/Arrays;->fill([CC)V
+    new-instance v4, Ljava/lang/String;
+    invoke-direct {v4, v3}, Ljava/lang/String;-><init>([C)V
+    invoke-virtual {v2, v4}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v2
+  :put
+    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;
+    return-object v0
+  :refusal_cases
+    .packed-switch 1
+      :wrong_exponent
+      :wrong_source
+      :wrong_chart
+      :wrong_domain
+      :wrong_settings
+      :bad_version
+      :wrong_sparse
+      :malformed
+      :missing
+      :wrong_type
+      :oversized
+    .end packed-switch
+.end method
+
 # A new Activity in the instrumented process, distinct from the adb cold
 # process launch. Warm deliveries use startActivity, never a callback call.
 .method private openFresh(Landroid/content/Intent;)V
@@ -1100,6 +1193,111 @@
     return-void
 .end method
 
+# API34 only. Withhold the worker's real queued delivery, never a test-made
+# result. Process other framework messages normally until the callback arrives.
+.method private holdExactDelivery()Ljava/lang/Runnable;
+    .registers 11
+    invoke-virtual {p0}, Landroid/app/Instrumentation;->waitForIdleSync()V
+    invoke-static {}, Landroid/os/Looper;->getMainLooper()Landroid/os/Looper;
+    move-result-object v0
+    new-instance v1, Landroid/os/Handler;
+    invoke-direct {v1, v0}, Landroid/os/Handler;-><init>(Landroid/os/Looper;)V
+    invoke-virtual {p0, v0}, Landroid/app/Instrumentation;->acquireLooperManager(Landroid/os/Looper;)Landroid/os/TestLooperManager;
+    move-result-object v2
+  :begin
+    const/4 v3, 0
+    iput-object v3, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->uiError:Ljava/lang/Throwable;
+    const/16 v3, 11
+    iput v3, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->mode:I
+    invoke-virtual {v1, p0}, Landroid/os/Handler;->post(Ljava/lang/Runnable;)Z
+    move-result v3
+    const-string v4, "could not post warm exact launch"
+    invoke-static {v3, v4}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    # A message on this private handler bounds next() even on an idle queue.
+    const/4 v3, 1
+    const-wide/32 v4, 90000
+    invoke-virtual {v1, v3, v4, v5}, Landroid/os/Handler;->sendEmptyMessageDelayed(IJ)Z
+    move-result v3
+    const-string v4, "could not arm exact delivery timeout"
+    invoke-static {v3, v4}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    const/4 v7, 0
+  :poll
+    invoke-virtual {v2}, Landroid/os/TestLooperManager;->next()Landroid/os/Message;
+    move-result-object v3
+    invoke-virtual {v3}, Landroid/os/Message;->getCallback()Ljava/lang/Runnable;
+    move-result-object v4
+    if-nez v4, :callback
+    invoke-virtual {v3}, Landroid/os/Message;->getTarget()Landroid/os/Handler;
+    move-result-object v5
+    if-ne v5, v1, :dispatch
+    invoke-virtual {v2, v3}, Landroid/os/TestLooperManager;->recycle(Landroid/os/Message;)V
+    new-instance v5, Ljava/lang/AssertionError;
+    const-string v6, "no exact render callback reached the main queue"
+    invoke-direct {v5, v6}, Ljava/lang/AssertionError;-><init>(Ljava/lang/Object;)V
+    throw v5
+  :callback
+    if-eqz v7, :dispatch
+    invoke-virtual {v4}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+    move-result-object v5
+    invoke-virtual {v5}, Ljava/lang/Class;->getName()Ljava/lang/String;
+    move-result-object v5
+    const-string v6, "org.algebraicvarietyexplorer.AVEActivity$CapturedRunnable"
+    invoke-virtual {v6, v5}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v5
+    if-nez v5, :held
+  :dispatch
+    invoke-virtual {v2, v3}, Landroid/os/TestLooperManager;->execute(Landroid/os/Message;)V
+    invoke-virtual {v2, v3}, Landroid/os/TestLooperManager;->recycle(Landroid/os/Message;)V
+    if-ne v4, p0, :poll
+    iget-object v5, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->uiError:Ljava/lang/Throwable;
+    if-eqz v5, :started
+    throw v5
+  :started
+    const/4 v7, 1
+    goto :poll
+  :held
+    invoke-virtual {v2, v3}, Landroid/os/TestLooperManager;->recycle(Landroid/os/Message;)V
+    const/4 v5, 1
+    invoke-virtual {v1, v5}, Landroid/os/Handler;->removeMessages(I)V
+  :end
+    .catchall {:begin .. :end} :failed
+    invoke-virtual {v2}, Landroid/os/TestLooperManager;->release()V
+    return-object v4
+  :failed
+    move-exception v5
+    invoke-virtual {v2}, Landroid/os/TestLooperManager;->release()V
+    throw v5
+.end method
+
+.method private staleExact(Landroid/graphics/Bitmap;[ILandroid/os/Bundle;)V
+    .registers 10
+    invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->holdExactDelivery()Ljava/lang/Runnable;
+    move-result-object v0
+    const/16 v1, 8
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedStatus:Ljava/lang/String;
+    const-string v2, "Rendering 65 × 65"
+    invoke-virtual {v1, v2}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v1
+    const-string v2, "held callback must follow a new 65x65 render"
+    invoke-static {v1, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    invoke-direct {p0, p1, p2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->retained(Landroid/graphics/Bitmap;[I)V
+    const/16 v1, 12
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    const/4 v1, 1
+    invoke-direct {p0, v1, p1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
+    invoke-direct {p0, p1, p2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->retained(Landroid/graphics/Bitmap;[I)V
+    # Dispatch the intercepted action on the same main thread after refusal.
+    invoke-virtual {p0, v0}, Landroid/app/Instrumentation;->runOnMainSync(Ljava/lang/Runnable;)V
+    invoke-virtual {p0}, Landroid/app/Instrumentation;->waitForIdleSync()V
+    invoke-direct {p0, v1, p1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
+    invoke-direct {p0, p1, p2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->retained(Landroid/graphics/Bitmap;[I)V
+    const-string v1, "exact_stale"
+    const-string v2, "PASS held worker callback delivered after refusal with Bitmap unchanged"
+    invoke-virtual {p3, v1, v2}, Landroid/os/Bundle;->putString(Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+.end method
+
 .method private exactScenarios(Landroid/os/Bundle;)V
     .registers 10
     # Fresh exact Activity. Keep the actual sampled pixels across destruction.
@@ -1153,18 +1351,44 @@
     const-string v2, "recreated exact pixels differ from the fresh and warm frames"
     invoke-static {v1, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
 
-    # Wrong-sign warm request must be explicitly refused on that same
-    # Activity, with its actual editor, Bitmap identity and pixels preserved.
+    # Every refusal starts with an accepted frame. Check identity and every
+    # pixel on refusal, then require a new Bitmap and identical pixels on
+    # recovery. This makes a stale refusal status fail the next transition.
+    const/4 v6, 0
+  :next_refusal
+    const-string v1, "exact_pending_refusal_index"
+    invoke-virtual {p1, v1, v6}, Landroid/os/Bundle;->putInt(Ljava/lang/String;I)V
     iget-object v3, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedBitmap:Landroid/graphics/Bitmap;
     const/16 v1, 12
+    if-eqz v6, :reject
+    iput v6, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->refusalIndex:I
+    const/16 v1, 13
+  :reject
     invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
     const/4 v1, 1
     invoke-direct {p0, v1, v3}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
     invoke-direct {p0, v3, v5}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->retained(Landroid/graphics/Bitmap;[I)V
+    const/16 v1, 11
+    invoke-direct {p0, v1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->step(I)V
+    invoke-direct {p0, v0, v3}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->waitExact(ZLandroid/graphics/Bitmap;)V
+    iget-object v1, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedPixels:[I
+    invoke-static {v1, v5}, Ljava/util/Arrays;->equals([I[I)Z
+    move-result v1
+    const-string v2, "recovery after refusal must reproduce the entire exact frame"
+    invoke-static {v1, v2}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->require(ZLjava/lang/String;)V
+    add-int/lit8 v6, v6, 1
+    const/16 v1, 12
+    if-lt v6, v1, :next_refusal
+    const-string v1, "exact_pending_refusal_index"
+    invoke-virtual {p1, v1}, Landroid/os/Bundle;->remove(Ljava/lang/String;)V
+    const-string v1, "exact_refusal_count"
+    invoke-virtual {p1, v1, v6}, Landroid/os/Bundle;->putInt(Ljava/lang/String;I)V
+    iget-object v3, p0, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->observedBitmap:Landroid/graphics/Bitmap;
+    invoke-direct {p0, v3, v5, p1}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->staleExact(Landroid/graphics/Bitmap;[ILandroid/os/Bundle;)V
     invoke-direct {p0}, Lorg/algebraicvarietyexplorer/idricqualification/InstalledObserver;->finishExact()V
 
     # Return the recreated ImageView's ARGB words, big-endian, in getPixels
-    # row order. The other three observed arrays matched it in full above.
+    # row order. All observed exact arrays matched it in full above.
     array-length v0, v5
     mul-int/lit8 v0, v0, 4
     invoke-static {v0}, Ljava/nio/ByteBuffer;->allocate(I)Ljava/nio/ByteBuffer;
