@@ -61,7 +61,7 @@ rg -x 'activity_class[[:space:]]org[.]algebraicvarietyexplorer[.]AVEActivity' "$
 rg -x -F 'library ave' "$activity/source/ave-jni.tsv"
 # Reconcile content, not an ancestor commit label: a packaging-only revision
 # may consume an earlier source build when every material source byte agrees.
-for name in AVEActivity.idric AVEActivityState.idric AVEExamples.idric AVEExceptions.idric \
+for name in AVEActivity.idric AVEActivityState.idric AVEExamples.idric AVEExceptions.idric AVEExactRestore.idric \
   AVEInteraction.idric AVEPlatform.idric AVEPngExport.idric AVERenderController.idric \
   AVEStatus.idric AlgebraicExpression.idric PolynomialQualification.idric \
   CoefficientArithmetic.idr CoefficientValue.idric PreparedFormula.idric \
