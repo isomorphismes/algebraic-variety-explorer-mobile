@@ -314,7 +314,16 @@ if (expected_api === '34') {
   mkdir "$events"
   jq -Rn -f "$example/exact-events.jq" "$observations" > "$events/observations.json"
   var app_revision = $(git -C "$repository" rev-parse HEAD)
-  printf 'source\t%s\nrun_id\t%s\nrun_attempt\t%s\n' "$app_revision" "${GITHUB_RUN_ID:-local}" "${GITHUB_RUN_ATTEMPT:-local}" > "$events/origin.tsv"
+  # Grease keeps inherited variables in the environment, outside shell scope.
+  var run_id = 'local'
+  var run_attempt = 'local'
+  if printenv GITHUB_ACTIONS > /dev/null {
+    setvar run_id = $(printenv GITHUB_RUN_ID)
+    setvar run_attempt = $(printenv GITHUB_RUN_ATTEMPT)
+    test -n "$run_id"
+    test -n "$run_attempt"
+  }
+  printf 'source\t%s\nrun_id\t%s\nrun_attempt\t%s\n' "$app_revision" "$run_id" "$run_attempt" > "$events/origin.tsv"
   for i in (0 ..< 31) {
     var index = str(i)
     var event = $(jq -er --argjson i "$index" '.[$i].case' "$events/observations.json")
