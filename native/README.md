@@ -45,7 +45,15 @@ that profile locally. This host-only producer does not add native libraries to
 the Java APK or change its existing native-payload rejection policy.
 
 The source-inventory guard checks all maintained native C/header code for
-14 executable `÷` operators and no ASCII quotient operators. It must reject
+14 source `÷` operators and no ASCII quotient operators. The Makefile then
+tags each operator in a temporary copy, preprocesses with the configured
+ICK and the same profile flags, and requires every site to remain active.
+An identical expression moved to a disabled block must fail. Repeated macro
+expansion counts once per source location. Only the original inputs go to
+the compiler for execution. The geometry fixture calls the private routines
+directly with (3,4,0) and a rectangular 80 × 40 view at zoom 1 and 2.
+
+The source check must reject
 deliberate regressions to `/`, `/=`, or a missing operator; comments and
 string literals do not count. The native test runner also executes a separate
 negative-control process: an approximate comparison against `NaN` must exit

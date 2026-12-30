@@ -13,6 +13,10 @@ endif
 .PHONY: test
 test:
 	mkdir -p "$(BUILD)"
+	python3 "$(ROOT)/ci/verify-native-division.py" --active "$(ICK_CC)" $(CFLAGS) $(ICK_SUPPORT_FLAGS)
+	"$(ICK_CC)" $(CFLAGS) $(ICK_LINK_FLAGS) $(ICK_SUPPORT_FLAGS) \
+	  "$(ROOT)/native/surfer_geometry_test.c" -lm -o "$(BUILD)/surfer-geometry-test"
+	"$(BUILD)/surfer-geometry-test"
 	"$(ICK_CC)" $(CFLAGS) $(ICK_LINK_FLAGS) $(ICK_SUPPORT_FLAGS) \
 	  "$(ROOT)/native/surfer_raytracer.c" "$(ROOT)/native/surfer_raytracer_test.c" \
 	  -lm -o "$(BUILD)/surfer-raytracer-test"
