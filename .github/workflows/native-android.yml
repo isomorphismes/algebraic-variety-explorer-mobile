@@ -260,8 +260,8 @@ jobs:
         run: |
           .tools/runtime/.build/grease/bin/grease -c '
             var temp = ENV.RUNNER_TEMP
-            printf "%s  %s\n" e2d8bac243f00289ee9c72d8e0f99d0291d8a917abaa1e396c2d2c5a20f01b4c "$temp/checked-activity-apk/Algebraic-Variety-Explorer-0.1.1-unsigned.apk" | sha256sum -c -
-            printf "%s  %s\n" 16347d21bfecc70593def60a1f99516a3e63f1a2c209692547aba1d128c0d5b1 "$temp/checked-activity-c67-unsigned/Algebraic-Variety-Explorer-0.1.1-C67-unsigned.apk" | sha256sum -c -
+            echo "e2d8bac243f00289ee9c72d8e0f99d0291d8a917abaa1e396c2d2c5a20f01b4c  $temp/checked-activity-apk/Algebraic-Variety-Explorer-0.1.1-unsigned.apk" | sha256sum -c -
+            echo "16347d21bfecc70593def60a1f99516a3e63f1a2c209692547aba1d128c0d5b1  $temp/checked-activity-c67-unsigned/Algebraic-Variety-Explorer-0.1.1-C67-unsigned.apk" | sha256sum -c -
           '
       - name: Retain the C67 signing input and its packaging evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
