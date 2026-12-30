@@ -1,0 +1,35 @@
+#!/usr/bin/env grease
+set -eu -o pipefail
+if (len(ARGV) !== 4) { echo 'usage: grease check-activity.grease REPOSITORY READER DEX FRESH_RECORDS' >&2; exit 2 }
+var repository = ARGV[0]
+var reader = ARGV[1]
+var dex = ARGV[2]
+var records = ARGV[3]
+for path in (ARGV) { test "$path" != ''; if (path[0] !== '/') { exit 2 } }
+test ! -e "$records"
+"$reader" "$dex" > "$records"
+# Match definitions, actual calls and referenced handlers, never raw string hits.
+# Every JNI declaration must also match the exact name and prototype in the map.
+awk -F '\t' '
+  FILENAME == ARGV[1] { required[$0] = 1; next }
+  FILENAME == ARGV[2] {
+    split($0, part, " ")
+    if (part[1] ~ /^C:/) native[part[2] part[3]] = 1
+    next
+  }
+  $1 == "type" && index($2,"LIdric/Generated") == 1 { bad = 1 }
+  $1 == "method" && $4 ~ /[13579bdf]..$/ {
+    if ($2 != "Lorg/algebraicvarietyexplorer/AVEActivity;" || $4 != "109" || !($3 in native))
+      { print "FAIL unexpected JNI declaration", $3; bad = 1 }
+    delete native[$3]
+  }
+  $1 == "invoke" || $1 == "catch" { delete required[$1 FS $2 FS $4]; next }
+  $1 == "complete" && $2 == 2 && $3 > 0 { complete++ }
+  { delete required[$0] }
+  END {
+    for (s in required) { print "FAIL missing DEX record", s; bad = 1 }
+    for (s in native) { print "FAIL missing JNI declaration", s; bad = 1 }
+    if (bad || complete != 1) exit 1
+  }
+' "$repository/ci/activity-required.tsv" "$repository/c-lua/idric/ave-jni.tsv" "$records"
+printf 'Activity_DEX_contract\tPASS\n'

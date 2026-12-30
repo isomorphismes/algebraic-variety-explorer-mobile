@@ -1,0 +1,45 @@
+#!/usr/bin/env grease
+# Independent comparison only. Never writes the DEX used for packaging.
+set -eu -o pipefail
+if (len(ARGV) !== 3) { echo 'usage: grease compare-smali.grease ACTIVITY BAKSMALI SMALI' >&2; exit 2 }
+var output = ARGV[0]
+var baksmali = ARGV[1]
+var smali = ARGV[2]
+test ! -e "$output/decoded"
+test ! -e "$output/roundtrip.dex"
+printf '%s  %s\n' 37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f "$baksmali" | sha256sum -c -
+printf '%s  %s\n' 32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a "$smali" | sha256sum -c -
+java -jar "$baksmali" disassemble "$output/candidate.dex" -o "$output/decoded"
+var generated = "$output/decoded/org/algebraicvarietyexplorer/AVEActivity.smali"
+rg -e '^\.class .* Lorg/algebraicvarietyexplorer/AVEActivity;$' "$generated"
+try { rg -F 'LIdric/Generated' "$output/decoded" }
+if (_error.code !== 1) { echo 'FAIL default generated owner retained in selected Activity DEX or checker' >&2; exit 1 }
+var captured_runnable = output ++ '/decoded/org/algebraicvarietyexplorer/AVEActivity$CapturedRunnable.smali'
+test -s "$captured_runnable"
+rg -x -F '.super Landroid/app/Activity;' "$generated"
+rg -x -F '.field private state:Ljava/util/ArrayList;' "$generated"
+for declaration in '.implements Landroid/view/View$OnLayoutChangeListener;' \
+  '.implements Landroid/widget/TextView$OnEditorActionListener;' \
+  '.implements Landroid/view/View$OnTouchListener;' \
+  '.implements Landroid/view/View$OnApplyWindowInsetsListener;' \
+  '.implements Landroid/view/ScaleGestureDetector$OnScaleGestureListener;' \
+  '.method public onCreate(Landroid/os/Bundle;)V' '.method public onDestroy()V' \
+  '.method public onPause()V' '.method public onSaveInstanceState(Landroid/os/Bundle;)V' \
+  '.method public onActivityResult(IILandroid/content/Intent;)V' \
+  '.method public onLayoutChange(Landroid/view/View;IIIIIIII)V' \
+  '.method public onEditorAction(Landroid/widget/TextView;ILandroid/view/KeyEvent;)Z' \
+  '.method public onApplyWindowInsets(Landroid/view/View;Landroid/view/WindowInsets;)Landroid/view/WindowInsets;' \
+  '.method public static native renderSessionSurface(JJJIIIDDDD[I)I' \
+  '.method public static native copyPreparedSurface(IIIIIII[D[I)J' {
+  rg -x -F "$declaration" "$generated"
+}
+rg -F 'Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V' "$generated"
+rg -F 'Landroid/content/res/Resources;->getString(I[Ljava/lang/Object;)Ljava/lang/String;' "$generated"
+rg -F 'Landroid/widget/EditText;->getText()Landroid/text/Editable;' "$generated"
+rg -F 'Landroid/view/View;->addOnLayoutChangeListener(Landroid/view/View$OnLayoutChangeListener;)V' "$generated"
+rg -F 'Landroid/content/ContentResolver;->openOutputStream(Landroid/net/Uri;Ljava/lang/String;)Ljava/io/OutputStream;' "$generated"
+rg -F 'Ljava/lang/Throwable;->addSuppressed(Ljava/lang/Throwable;)V' "$generated"
+rg -F '.catch Ljava/lang/Throwable;' "$generated" > "$output/decoded-catch-regions.txt"
+java -jar "$smali" assemble "$output/decoded" -o "$output/roundtrip.dex"
+sha256sum "$output/candidate.dex" "$output/roundtrip.dex" > "$output/comparison.sha256"
+printf 'independent_decode\tPASS\nindependent_reassembly\tPASS\n' > "$output/comparison.tsv"

@@ -1,0 +1,15 @@
+#!/usr/bin/env grease
+# Observe descendants of the producer, excluding SDK provisioning and tests.
+set -eu -o pipefail
+if (len(ARGV) < 2) { echo 'usage: grease observe-no-jvm.grease TRACE SCRIPT [ARG ...]' >&2; exit 2 }
+var trace = ARGV[0]
+var arguments = ARGV[1:]
+var grease = ENV.GITHUB_WORKSPACE ++ '/.tools/runtime/.build/grease/bin/grease'
+test ! -e "$trace"
+test -x "$grease"
+setglobal ENV.PATH = ENV.GITHUB_WORKSPACE ++ '/.tools/runtime/.build/grease/bin:/usr/local/bin:/usr/bin:/bin'
+env -u JAVA_HOME -u JDK_HOME strace -f -qq -s 512 -e trace=execve,execveat,open,openat -o "$trace" "$grease" @arguments
+rg -q 'execve\(' "$trace"
+try { rg 'execve(at)?\(.*[/"](java|javac|keytool|apksigner|sdkmanager)"|/libjvm[.]so' "$trace" }
+if (_error.code !== 1) { echo 'FAIL unexpected JVM dependency or failed trace check' >&2; exit 1 }
+printf 'producer_JVM_execution\tNONE\n'

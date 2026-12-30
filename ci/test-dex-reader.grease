@@ -1,0 +1,37 @@
+#!/usr/bin/env grease
+# Work on fresh copies of the actual Activity, including valid checksums.
+set -eu -o pipefail
+if (len(ARGV) !== 6) { echo 'usage: grease test-dex-reader.grease REPO READER_SOURCE HOST_ICK READER DEX OUTPUT' >&2; exit 2 }
+var repository = ARGV[0]
+var source = ARGV[1]
+var compiler = ARGV[2]
+var reader = ARGV[3]
+var dex = ARGV[4]
+var output = ARGV[5]
+var grease = $(command -v grease)
+mkdir "$output"
+"$compiler" -std=gnu11 -fno-link-libatomic -Wall -Wextra -Werror -O2 "$source/mutate.c" -lcrypto -lz -o "$output/mutate"
+"$grease" "$repository/ci/check-activity.grease" "$repository" "$reader" "$dex" "$output/good.tsv"
+proc rejected(name, expected) {
+  "$output/mutate" "$dex" "$name" "$output/$name.dex"
+  try { "$reader" "$output/$name.dex" > /dev/null 2> "$output/$name.err" }
+  if (_error.code !== 1) { echo "FAIL unexpected reader result for $name" >&2; exit 1 }
+  rg -x -F "FAIL $expected" "$output/$name.err" > /dev/null
+  printf '%s\trejected\t%s\n' "$name" "$expected"
+}
+rejected opcode 'invalid DEX 035 opcode'
+rejected branch 'invalid DEX branch target'
+rejected invoke 'invalid invoke argument word count'
+rejected try 'DEX try offset does not name a handler'
+rejected jni 'method code disagrees with native or abstract flags'
+"$output/mutate" "$dex" descriptor "$output/descriptor.dex"
+# Widening an array to Object is structurally readable. Only the consumer
+# can decide whether the declaration still matches the native implementation.
+"$reader" "$output/descriptor.dex" > /dev/null
+try {
+  "$grease" "$repository/ci/check-activity.grease" "$repository" "$reader" \
+    "$output/descriptor.dex" "$output/changed.tsv" > "$output/descriptor.txt" 2>&1
+}
+if (_error.code !== 1) { echo 'FAIL changed JNI prototype was accepted or check failed unexpectedly' >&2; exit 1 }
+rg -F 'FAIL missing JNI declaration' "$output/descriptor.txt" > /dev/null
+printf 'descriptor\trejected\tJNI contract\n'

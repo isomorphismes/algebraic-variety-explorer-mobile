@@ -1,7 +1,7 @@
 #!/usr/bin/env grease
 set -eu -o pipefail
-if (len(ARGV) !== 7) {
-  echo 'usage: grease reproducible.grease REPOSITORY FRONTEND BACKEND SDK SOURCE_BUILT_TOOLS FRESH_OUTPUT SOURCE_REVISION' >&2
+if (len(ARGV) !== 9) {
+  echo 'usage: grease reproducible.grease REPOSITORY FRONTEND BACKEND SDK SOURCE_BUILT_TOOLS FRESH_OUTPUT READER_SOURCE INSPECTOR_SOURCE SOURCE_REVISION' >&2
   exit 2
 }
 var repository = ARGV[0]
@@ -10,8 +10,10 @@ var backend = ARGV[2]
 var sdk = ARGV[3]
 var tools = ARGV[4]
 var output = ARGV[5]
-var revision = ARGV[6]
-for path in (ARGV[:6]) { printf '%s\n' "$path" | rg -x '/[A-Za-z0-9_./+-]+' }
+var reader = ARGV[6]
+var inspector = ARGV[7]
+var revision = ARGV[8]
+for path in (ARGV[:8]) { printf '%s\n' "$path" | rg -x '/[A-Za-z0-9_./+-]+' }
 printf '%s\n' "$revision" | rg -x '[0-9a-f]{40}'
 test $(git -C "$repository" rev-parse HEAD) = "$revision"
 if test -e "$output" { echo 'FAIL refusing reused reproducibility evidence' >&2; exit 1 }
@@ -26,8 +28,9 @@ for run in 1 2 {
   test -z $(git -C "$source" status --porcelain)
   "$grease" "$source/build.grease" release "$source" "$frontend" "$backend" \
     "$tools/cross/arm64-v8a" "$tools/cross/armeabi-v7a" "$tools/cross/x86_64" \
-    "$sdk" "$sdk/ndk/29.0.14206865" "$tools/oracles/baksmali.jar" "$tools/oracles/smali.jar" "$output/build-$run"
-  "$grease" "$source/ci/verify-apk.grease" "$source" "$sdk" unsigned "$output/build-$run/package/$name"
+    "$sdk" "$sdk/ndk/29.0.14206865" "$reader" "$tools/host-stage/bin/gcc" "$inspector" "$output/build-$run"
+  env AVE_UNSIGNED_INSPECTOR="$output/build-$run/inspect-unsigned" \
+    "$grease" "$source/ci/verify-apk.grease" "$source" "$sdk" unsigned "$output/build-$run/package/$name"
   cp "$output/build-$run/package/$name" "$output/run-$run.apk"
 }
 sha256sum "$output/run-1.apk" "$output/run-2.apk" > "$output/artifacts.sha256"

@@ -1,12 +1,14 @@
 # F-Droid source recipe
 
 The recipe builds the checked Idriç Activity and production C/JNI libraries.
-The previous Java-only recipe and its no-native-library rule do not apply to
-this candidate.
+The source build uses host ICK to compile the DEX reader and unsigned APK
+inspector. The F-Droid test environment still provisions a JDK for Android SDK
+setup. Once provisioned, the release target needs no JVM to produce or inspect
+the unsigned APK.
 
-`org.algebraicvarietyexplorer.yml.template` declares seven immutable source
-libraries. Their companion definitions are in `fdroid/srclibs`; copy those
-definitions alongside the application metadata when submitting to fdroiddata.
+`org.algebraicvarietyexplorer.yml.template` declares nine immutable source
+libraries. Their companion definitions are in `fdroid/srclibs`. Copy them
+alongside the application metadata when submitting to fdroiddata.
 The actual pinned fdroiddata/buildserver qualification copies them itself.
 
 ## Buildserver availability
@@ -31,10 +33,11 @@ local image ID identifies the image configuration and cannot replace it.
 
 `make -f fdroid/Makefile release` is the release entry point for the F-Droid
 recipe and independent Linux x86-64 builders. On a fresh checkout, provision
-the Debian Trixie packages, Android SDK/NDK, source revisions and the three
-checksum-locked downloads listed in the recipe. Initialize the submodules
-declared in `fdroid/srclibs`, then run `prepare-chez-source` with the checked
-Chez archive before the release target.
+the Debian Trixie packages (including `libssl-dev` for the host reader),
+Android SDK/NDK, source revisions and the checksum-locked Chez archive listed
+in the recipe. Initialize the submodules declared in `fdroid/srclibs`, then
+run `prepare-chez-source` with the checked Chez archive before the release
+target.
 
 Pass these absolute paths as Make variables.
 
@@ -46,7 +49,8 @@ Pass these absolute paths as Make variables.
 | `GREASE_SOURCE`, `CATFOOD`, `AI_CI` | The pinned Grease, Cat Food and ai-ci checkouts |
 | `SDK` | Android SDK containing the pinned platform, build tools and NDK |
 | `CHEZ_SOURCE` | Verified unpacked Chez source and its adjacent provenance files |
-| `BAKSMALI`, `SMALI` | The two pinned DEX inspection jars |
+| `READER_SOURCE` | Pinned `isomorphisms/dex-reader-ndk` checkout |
+| `INSPECTOR_SOURCE` | Separate `isomorphisms/android-NDK` checkout at the APK inspector revision |
 
 The build stages work in `.build/fdroid-tools` and leave both APKs, their
 hashes, and stage evidence in `.build/reproducible-source`. The release
@@ -54,13 +58,11 @@ target places the agreed unsigned APK at the metadata's `output` path.
 
 ## Build stages
 
-Provisioning proceeds in distinct phases:
-
 1. F-Droid fetches the declared source revisions and recursive ICK/Grease
    submodules. The prebuild phase installs the exact Android SDK/NDK and fetches
-   the checksum-locked Chez source archive plus two independent DEX inspection
-   tools. The verified Chez archive is unpacked into a fixed content/entry
-   profile before scanning. Preparation verifies and removes only the unused
+   the checksum-locked Chez source archive. The verified archive is unpacked
+   into a fixed content/entry profile before scanning. Preparation verifies
+   and removes only the unused
    upstream LZ4 CLI `skip.bin` fixture, binds the remaining tree to a second
    fixed profile, then removes the consumed archive. All production sources and
    portable bootstrap seeds remain visible. No source compiler is built before
@@ -89,23 +91,22 @@ Provisioning proceeds in distinct phases:
    three native application payloads, then packages and inspects an unsigned
    APK. It requires byte equality and copies the canonical unsigned output.
    Exact source-built compiler prerequisites are shared between these two
-   application builds; no prebuilt application artifact is consumed.
+   application builds. Each build compiles its own inspection programs and
+   runs the APK policy check with its own `inspect-unsigned` executable.
 5. The pinned fdroiddata/fdroidserver buildserver test runs the real metadata
    lint, schema, source scanner, build, APK scanner and independent APK policy.
    It retains the unsigned APK and F-Droid's source tarball with their hashes.
 
-The two Smali jars are Apache-2.0 build-time inspectors, with exact hashes in
-the recipe and compiler qualifier. They never supply candidate DEX. The two
-narrow `scanignore` paths refer only to those locked host tools; the producer
-permits exactly the compiler-emitted `classes.dex` and three declared
-`libave.so` payloads. F-Droid review and actual scanner execution must accept
-this declaration; its presence is not evidence that the scanner passed.
+The recipe has no `scanignore` entries. The DEX reader checks the compiler
+output, and the package step verifies the same bytes in `classes.dex`. The
+host inspectors stay outside the APK. F-Droid's source and package scans are
+separate checks.
 
 The package ID remains `org.algebraicvarietyexplorer`, version code 2/name
 0.1.1, min API 23 and target API 35. Libraries are stored uncompressed, with
 16 KiB ELF and ZIP alignment. The manifest selects the compiler-emitted
 `org.algebraicvarietyexplorer.AVEActivity`.
-The APK is unsigned; F-Droid applies its own persistent signing key.
+The APK is unsigned. F-Droid applies its own persistent signing key.
 
 The schema’s single License field names the main application’s Apache-2.0
 license. The separately compiled vecmath module retains Sun’s GPL-2.0 with

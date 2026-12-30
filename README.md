@@ -32,9 +32,12 @@ one compiler-emitted DEX and `libave.so` for `arm64-v8a`, `armeabi-v7a` and
 
 ## Build
 
-The maintained entry is `build.grease`; `build.sh` is a thin compatibility
-entry into it. No application Java compiler, D8/R8, Gradle, generated-C backend
-or handwritten candidate Smali is involved.
+After SDK provisioning, `build.grease` produces an unsigned APK without a JVM.
+Host ICK builds the [DEX reader](https://github.com/isomorphisms/dex-reader-ndk)
+and [unsigned APK inspector](https://github.com/isomorphisms/android-NDK/tree/868cba5e3f856de72093102bc5f121bdcc55315b/apk).
+Install the OpenSSL and zlib development headers on the build host.
+The `build.sh` compatibility entry delegates to Grease. Java remains in SDK
+setup, comparison tests and emulator signing.
 
 Provision the exact public source toolchains in `build-inputs.tsv` on a Linux
 x86_64 build host, together with Android SDK 35, build tools 35.0.1 and NDK

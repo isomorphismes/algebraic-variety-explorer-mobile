@@ -1,0 +1,32 @@
+#!/usr/bin/env grease
+set -eu -o pipefail
+if (len(ARGV) !== 5) { echo 'usage: grease build-inspectors.grease REPO READER_SOURCE INSPECTOR_SOURCE HOST_ICK FRESH_OUTPUT' >&2; exit 2 }
+var repository = ARGV[0]
+var reader = ARGV[1]
+var inspector = ARGV[2]
+var compiler = ARGV[3]
+var output = ARGV[4]
+for path in (ARGV) { test "$path" != ''; if (path[0] !== '/') { exit 2 } }
+test ! -e "$output"
+test -x "$compiler"
+test $("$compiler" -dumpmachine) = x86_64-pc-linux-gnu
+proc verify_source(name, directory) {
+  var pin = $(awk -F '\t' -v key="$name" '$1 == key {print $3}' "$repository/build-inputs.tsv")
+  test $(git -C "$directory" rev-parse HEAD) = "$pin"
+  test -z $(git -C "$directory" status --porcelain --untracked-files=no)
+}
+verify_source dex-reader "$reader"
+verify_source apk-inspector "$inspector"
+mkdir -p "$output"
+var frontend = $("$compiler" -print-prog-name=cc1)
+test -x "$frontend"
+sha256sum "$compiler" "$frontend" "$reader/read_dex.c" "$reader/code_items.h" \
+  "$inspector/apk/inspect_unsigned.c" > "$output/inspector-inputs.sha256"
+"$compiler" -std=gnu11 -fno-link-libatomic -O2 -Wall -Wextra -Werror \
+  "$reader/read_dex.c" -lcrypto -lz -o "$output/read-dex"
+"$compiler" -std=gnu11 -fno-link-libatomic -O2 -Wall -Wextra -Werror \
+  "$inspector/apk/inspect_unsigned.c" -o "$output/inspect-unsigned"
+"$output/inspect-unsigned" --self-test
+sha256sum "$output/read-dex" "$output/inspect-unsigned" > "$output/inspectors.sha256"
+printf 'host_compiler\tick\nreader_revision\t%s\ninspector_revision\t%s\n' \
+  "$(git -C "$reader" rev-parse HEAD)" "$(git -C "$inspector" rev-parse HEAD)" > "$output/inspectors.tsv"
