@@ -1,7 +1,7 @@
 #!/usr/bin/env grease
 set -eu -o pipefail
-if (len(ARGV) !== 6 and len(ARGV) !== 7) {
-  echo 'usage: grease package.grease EXPLORER SDK NDK ACTIVITY_EVIDENCE NATIVE_EVIDENCE_ROOT FRESH_OUTPUT [c67]' >&2
+if (len(ARGV) !== 8 and len(ARGV) !== 9) {
+  echo 'usage: grease package.grease EXPLORER SDK NDK ACTIVITY_EVIDENCE NATIVE_EVIDENCE_ROOT READER INSPECTOR FRESH_OUTPUT [c67]' >&2
   exit 2
 }
 var repository = ARGV[0]
@@ -9,13 +9,16 @@ var sdk = ARGV[1]
 var ndk = ARGV[2]
 var activity = ARGV[3]
 var native = ARGV[4]
-var output = ARGV[5]
-for path in (ARGV[:6]) { if (path[0] !== '/') { echo 'FAIL absolute packaging paths required' >&2; exit 2 } }
+var reader = ARGV[5]
+var inspector = ARGV[6]
+var output = ARGV[7]
+var grease = $(command -v grease)
+for path in (ARGV[:8]) { if (path[0] !== '/') { echo 'FAIL absolute packaging paths required' >&2; exit 2 } }
 var profile = 'universal'
 var abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
 var apk_suffix = ''
-if (len(ARGV) === 7) {
-  if (ARGV[6] !== 'c67') { echo 'FAIL unknown APK packaging profile' >&2; exit 2 }
+if (len(ARGV) === 9) {
+  if (ARGV[8] !== 'c67') { echo 'FAIL unknown APK packaging profile' >&2; exit 2 }
   setvar profile = 'c67'
   setvar abis = ['arm64-v8a']
   setvar apk_suffix = '-C67'
@@ -40,11 +43,10 @@ printf '%s\n' "$version_name" | rg -x '[0-9]+([.][0-9A-Za-z_-]+)*'
 var tools = "$sdk/build-tools/$tools_version"
 var aapt2 = "$tools/aapt2"
 var align = "$tools/zipalign"
-var signer = "$tools/apksigner"
 var platform = "$sdk/platforms/android-$compile_sdk/android.jar"
 var elf = "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 var nm = "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-for program in "$aapt2" "$align" "$signer" "$elf" "$nm" { test -x "$program" }
+for program in "$aapt2" "$align" "$inspector" "$reader" "$elf" "$nm" { test -x "$program" }
 test -s "$platform"
 rg '^Pkg.Revision[[:space:]]*=[[:space:]]*35\.0\.1$' "$tools/source.properties"
 rg '^Pkg.Revision[[:space:]]*=[[:space:]]*29\.0\.14206865$' "$ndk/source.properties"
@@ -55,7 +57,7 @@ test -s "$activity/candidate.checked.anf"
 test -s "$activity/candidate.field-types.tsv"
 test -s "$activity/candidate.dex"
 test $(od -An -tx1 -N8 "$activity/candidate.dex" | tr -s ' ' | sed 's/^ //') = '64 65 78 0a 30 33 35 00'
-rg -x -F '.super Landroid/app/Activity;' "$activity/decoded/org/algebraicvarietyexplorer/AVEActivity.smali"
+rg -x 'independent_decode[[:space:]]PASS' "$activity/result.tsv"
 rg -x 'activity_descriptor[[:space:]]Lorg/algebraicvarietyexplorer/AVEActivity;' "$activity/activity-owner.tsv"
 rg -x 'activity_class[[:space:]]org[.]algebraicvarietyexplorer[.]AVEActivity' "$activity/activity-owner.tsv"
 rg -x -F 'library ave' "$activity/source/ave-jni.tsv"
@@ -82,7 +84,7 @@ git -C "$repository" status --porcelain > "$output/evidence/packaging-status.txt
 cp "$activity/repository-head.txt" "$output/evidence/Activity-source-head.txt"
 cp "$activity/inputs.sha256" "$activity/artifacts.sha256" "$output/evidence/"
 cp "$activity/activity-owner.tsv" "$output/evidence/"
-sha256sum "$aapt2" "$align" "$signer" "$platform" "$elf" "$nm" > "$output/evidence/tools.sha256"
+sha256sum "$aapt2" "$align" "$inspector" "$reader" "$platform" "$elf" "$nm" > "$output/evidence/tools.sha256"
 cp "$repository/drawable.formula_field.xml" "$output/res/drawable/formula_field.xml"
 cp "$repository/drawable.ic_launcher.xml" "$output/res/drawable/ic_launcher.xml"
 cp "$repository/drawable.surface_frame.xml" "$output/res/drawable/surface_frame.xml"
@@ -194,6 +196,8 @@ if (_error.code !== 1) { echo 'FAIL signed or foreign candidate payload or check
 mkdir -p "$output/extracted"
 unzip -q "$apk" classes.dex 'lib/*' 'assets/licenses/*' -d "$output/extracted"
 cmp "$activity/candidate.dex" "$output/extracted/classes.dex"
+"$grease" "$repository/ci/check-activity.grease" "$repository" "$reader" "$output/extracted/classes.dex" "$output/evidence/records.tsv"
+cmp "$activity/records.tsv" "$output/evidence/records.tsv"
 for abi in (abis) { cmp "$native/$abi/libave.so" "$output/extracted/lib/$abi/libave.so" }
 for license in PROJECT-LICENSE NOTICE THIRD_PARTY_LICENSES.md vecmath-GPL-2-CE.txt {
   cmp "$output/payload/assets/licenses/$license" "$output/extracted/assets/licenses/$license"
@@ -205,11 +209,8 @@ rg -x -F "targetSdkVersion:'35'" "$output/evidence/badging.txt"
 rg -x -F "application-label:'Algebraic Variety Explorer'" "$output/evidence/badging.txt"
 rg -F "launchable-activity: name='org.algebraicvarietyexplorer.AVEActivity'" "$output/evidence/badging.txt"
 "$aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$output/evidence/manifest.txt"
-try { "$signer" verify --verbose --print-certs "$apk" > "$output/evidence/unsigned-check.txt" 2>&1 }
-var unsigned_status = _error.code
-printf '%s\n' "$unsigned_status" > "$output/evidence/unsigned-check.exit"
-if (unsigned_status === 0) { echo 'FAIL candidate unexpectedly signed' >&2; exit 1 }
-rg -F 'ERROR: Missing META-INF/MANIFEST.MF' "$output/evidence/unsigned-check.txt"
+"$inspector" "$apk" > "$output/evidence/unsigned-check.txt"
+rg -x 'unsigned_apk_structure[[:space:]]PASS' "$output/evidence/unsigned-check.txt"
 sha256sum "$activity/candidate.dex" "$output/extracted/classes.dex" "$apk" > "$output/artifacts.sha256"
 printf '%s\n' "$apk" > "$output/apk-path.txt"
 var apk_name = $(basename "$apk")

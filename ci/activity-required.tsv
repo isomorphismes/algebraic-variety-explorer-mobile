@@ -1,0 +1,26 @@
+class	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/app/Activity;	11
+class	Lorg/algebraicvarietyexplorer/AVEActivity$CapturedRunnable;	Ljava/lang/Object;	11
+implements	Lorg/algebraicvarietyexplorer/AVEActivity$CapturedRunnable;	Ljava/lang/Runnable;
+field	Lorg/algebraicvarietyexplorer/AVEActivity;	state:Ljava/util/ArrayList;	2
+implements	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/view/View$OnLayoutChangeListener;
+implements	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/widget/TextView$OnEditorActionListener;
+implements	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/view/View$OnTouchListener;
+implements	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/view/View$OnApplyWindowInsetsListener;
+implements	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/view/ScaleGestureDetector$OnScaleGestureListener;
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onCreate(Landroid/os/Bundle;)V	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onDestroy()V	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onPause()V	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onSaveInstanceState(Landroid/os/Bundle;)V	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onActivityResult(IILandroid/content/Intent;)V	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onLayoutChange(Landroid/view/View;IIIIIIII)V	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onEditorAction(Landroid/widget/TextView;ILandroid/view/KeyEvent;)Z	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	onApplyWindowInsets(Landroid/view/View;Landroid/view/WindowInsets;)Landroid/view/WindowInsets;	1
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	renderSessionSurface(JJJIIIDDDD[I)I	109
+method	Lorg/algebraicvarietyexplorer/AVEActivity;	copyPreparedSurface(IIIIIII[D[I)J	109
+invoke	Lorg/algebraicvarietyexplorer/AVEActivity;	Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V
+invoke	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/content/res/Resources;->getString(I[Ljava/lang/Object;)Ljava/lang/String;
+invoke	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/widget/EditText;->getText()Landroid/text/Editable;
+invoke	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/view/View;->addOnLayoutChangeListener(Landroid/view/View$OnLayoutChangeListener;)V
+invoke	Lorg/algebraicvarietyexplorer/AVEActivity;	Landroid/content/ContentResolver;->openOutputStream(Landroid/net/Uri;Ljava/lang/String;)Ljava/io/OutputStream;
+invoke	Lorg/algebraicvarietyexplorer/AVEActivity;	Ljava/lang/Throwable;->addSuppressed(Ljava/lang/Throwable;)V
+catch	Lorg/algebraicvarietyexplorer/AVEActivity;	Ljava/lang/Throwable;

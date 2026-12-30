@@ -27,7 +27,7 @@ readonly CHANGELOG="$LOCALE/changelogs/$AVE_VERSION_CODE.txt"
     fail "F-Droid build commit must be v$AVE_VERSION_NAME"
 [[ "$(field 's/^    output: \(.*\)$/\1/p' "$METADATA" | tail -n 1)" == ".build/$AVE_RELEASE_APK_NAME" ]] ||
     fail "F-Droid output does not match build-values.tsv"
-grep -Fq '      - apt-get install -y openjdk-21-jdk-headless build-essential' "$METADATA" ||
+grep -Fq '      - apt-get install -y build-essential libssl-dev' "$METADATA" ||
     fail "F-Droid sudo dependencies must match the pinned buildserver distribution"
 grep -Fxq '      - sdkmanager "platforms;android-35" "build-tools;35.0.1" "ndk;29.0.14206865"' "$METADATA" ||
     fail "F-Droid prebuild must install the pinned SDK and build tools"
@@ -37,6 +37,11 @@ grep -Fq 'CHEZ_SOURCE="$PWD/.build/fdroid-inputs/chez-source"' "$METADATA" ||
     fail "F-Droid compiler build must consume the verified unpacked Chez source"
 grep -Fq '    build: make -f fdroid/Makefile release FRONTEND="$$AVEIdric$$"' "$METADATA" ||
     fail "F-Droid build must invoke the source release target"
+grep -Fxq '      READER_SOURCE="$$AVEDexReader$$" INSPECTOR_SOURCE="$$AVEApkInspector$$"' "$METADATA" ||
+    fail "F-Droid must build both native inspectors from source"
+if grep -Eiq 'scanignore:|scandelete:|smali|[.]jar|openjdk|(^|[ /])(java|javac|apksigner)( |$)' "$METADATA"; then
+    fail "F-Droid metadata must not add scanner exceptions or Java build dependencies"
+fi
 [[ "$(field 's/^CurrentVersion: \(.*\)$/\1/p' "$METADATA")" == "$AVE_VERSION_NAME" ]] ||
     fail "CurrentVersion does not match build.sh"
 [[ "$(field 's/^CurrentVersionCode: \([0-9][0-9]*\)$/\1/p' "$METADATA")" == "$AVE_VERSION_CODE" ]] ||
@@ -75,6 +80,8 @@ while IFS=$'\t' read -r component repository revision role; do
         component) continue ;;
         frontend) library=AVEIdric ;;
         dex-backend) library=AVEDEX ;;
+        dex-reader) library=AVEDexReader ;;
+        apk-inspector) library=AVEApkInspector ;;
         ick-cross) library=AVEICKCross ;;
         ick-host) library=AVEICKHost ;;
         grease) library=AVEGrease ;;

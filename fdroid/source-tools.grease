@@ -1,7 +1,7 @@
 #!/usr/bin/env grease
 set -eu -o pipefail
 if (len(ARGV) !== 10) {
-  echo 'usage: grease source-tools.grease REPOSITORY FRONTEND BACKEND CROSS_ICK OWNED_HOST_ICK SDK BOOTSTRAP_OUTPUT VERIFIED_CHEZ_SOURCE BAKSMALI SMALI' >&2
+  echo 'usage: grease source-tools.grease REPOSITORY FRONTEND BACKEND CROSS_ICK OWNED_HOST_ICK SDK BOOTSTRAP_OUTPUT VERIFIED_CHEZ_SOURCE READER_SOURCE INSPECTOR_SOURCE' >&2
   exit 2
 }
 var repository = ARGV[0]
@@ -12,8 +12,8 @@ var host = ARGV[4]
 var sdk = ARGV[5]
 var output = ARGV[6]
 var chez_source = ARGV[7]
-var baksmali = ARGV[8]
-var smali = ARGV[9]
+var reader = ARGV[8]
+var inspector = ARGV[9]
 for path in (ARGV) { printf '%s\n' "$path" | rg -x '/[A-Za-z0-9_./+-]+' }
 test $(git -C "$frontend" rev-parse HEAD) = 740bbf2b1d9e811fd00c719c3473eede17ceea3b
 test $(git -C "$backend" rev-parse HEAD) = dfcf2cb22c0ebcc4ce999189cc2f066593bf3689
@@ -26,8 +26,14 @@ make -f "$repository/fdroid/Makefile" verify-chez-source CHEZ_SOURCE="$chez_sour
 test ! -e "$repository/.build/fdroid-inputs/chez.tar.gz"
 cp "$chez_source.files.sha256" "$chez_source.entries.txt" "$chez_source.provenance.tsv" \
   "$chez_source.original-files.sha256" "$chez_source.original-entries.txt" "$output/"
-printf '%s  %s\n' 37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f "$baksmali" | sha256sum -c -
-printf '%s  %s\n' 32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a "$smali" | sha256sum -c -
+proc check_inspector(name, directory) {
+  var revision = $(git -C "$directory" rev-parse HEAD)
+  test -z $(git -C "$directory" status --porcelain --untracked-files=no)
+  test "$revision" = $(awk -F '\t' -v key="$name" '$1 == key { print $3 }' "$repository/build-inputs.tsv")
+}
+check_inspector dex-reader "$reader"
+check_inspector apk-inspector "$inspector"
+test -s "$inspector/apk/inspect_unsigned.c"
 test -s "$sdk/platforms/android-35/android.jar"
 rg '^Pkg.Revision[[:space:]]*=[[:space:]]*29\.0\.14206865$' "$sdk/ndk/29.0.14206865/source.properties"
 var gcc_revision = $(git -C "$cross/gcc" rev-parse HEAD)
@@ -95,8 +101,5 @@ setglobal ENV.JOBS = '2'
 sha256sum "$frontend/_/build/exec/idris2_app/idris2.so" \
   "$frontend/_/build/exec/idris2_app/libidris2_support.so" \
   "$frontend/_/.tools/chez-10.4.1/bin/scheme" > "$output/frontend.sha256"
-mkdir -p "$output/oracles"
-cp "$baksmali" "$output/oracles/baksmali.jar"
-cp "$smali" "$output/oracles/smali.jar"
 printf 'host_ICK_source_build\tPASS\npinned_Grease_source_build\tPASS\nthree_cross_compiler_source_builds\tPASS\nfrontend_source_bootstrap\tPASS\napplication_build\tNOT_RUN\nF_Droid_scanner\tNOT_RUN\n' > "$output/result.tsv"
 printf '\033[32mPASS\033[0m source-built application compiler prerequisites; application and scanner checks follow\n'

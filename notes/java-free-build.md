@@ -7,9 +7,8 @@ those objects against Android API 23 with NDK 29, and invokes the strict APK
 producer. It consumes no APK, candidate DEX or application-library download.
 
 Dependency provisioning is deliberately separate. A host must first build the
-exact source revisions in `build-inputs.tsv`, provide the locked independent
-Smali/Baksmali jars used to decode and reassemble the compiler output, and
-install SDK 35, build tools 35.0.1 and NDK 29.0.14206865. The current hosted
+exact source revisions in `build-inputs.tsv`, supply the qualified Linux x86-64
+host ICK, OpenSSL and zlib development headers, and install SDK 35, build tools 35.0.1 and NDK 29.0.14206865. The current hosted
 provisioning is in `.github/workflows/idric-formula.yml` and
 `.github/workflows/native-android.yml`. These jobs supply exact public source
 revisions; their executable caches are acceleration, not application payloads.
@@ -34,6 +33,29 @@ artifact `explorer-c67-unsigned-signing-input-<source-sha>` carries the
 profile, APK digest and ZIP entry evidence for the protected signer. Device
 delivery requires an authorized release signature and verification of the
 finished APK.
+
+## Independent checks
+
+The last four arguments to `release` are the [reader checkout](https://github.com/isomorphisms/dex-reader-ndk/tree/25f4da3ef9f9cdde78065e72c5659bf344dea8ee),
+the absolute host ICK compiler, the [inspector checkout](https://github.com/isomorphisms/android-NDK/tree/868cba5e3f856de72093102bc5f121bdcc55315b/apk)
+and the new output directory. The inspector and compiler use separate
+android-NDK pins so this check does not change the DEX emitter.
+
+The host reader decodes the Activity from the actual DEX before packaging
+and again from the APK. [The Activity contract](../ci/activity-required.tsv)
+requires the launcher, helper, callbacks, actual invokes and catch handlers.
+The JNI declarations must agree with the name and prototype in every row of
+`ave-jni.tsv`. The unsigned inspector checks the ZIP records, rejecting JAR
+metadata and APK signing blocks. The standalone unsigned policy check
+takes the build's absolute `inspect-unsigned` path in `AVE_UNSIGNED_INSPECTOR`.
+Signed delivery still requires certificate verification with apksigner.
+
+The CI trace covers the Activity producer and both packaging calls. It
+rejects Java launches or a JVM library load. Other jobs still use Java
+for provisioning, original comparisons, Smali reassembly and test signatures.
+The compatibility reference is the [previous run](https://github.com/isomorphismes/algebraic-variety-explorer-mobile/actions/runs/50589727963)
+at `52e18a7`. Only the migration against this base checks those historical
+APK digests. Subsequent app revisions can change the application bytes.
 
 ## Migration boundary
 

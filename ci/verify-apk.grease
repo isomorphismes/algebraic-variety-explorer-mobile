@@ -18,7 +18,7 @@ var signer = "$tools/apksigner"
 var platform = "$sdk/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64"
 var elf = "$platform/bin/llvm-readelf"
 var nm = "$platform/bin/llvm-nm"
-for program in "$aapt" "$align" "$signer" "$elf" "$nm" { test -x "$program" }
+for program in "$aapt" "$align" "$elf" "$nm" { test -x "$program" }
 test -s "$apk"
 var scratch = $(mktemp -d /tmp/ave-apk.XXXXXXXX)
 proc inspect() {
@@ -38,8 +38,11 @@ proc inspect() {
   if (mode === 'unsigned') {
     try { rg '^META-INF/.*[.](RSA|DSA|EC|SF)$' "$scratch/entries.txt" }
     if (_error.code !== 1) { echo 'FAIL unsigned APK contains JAR signing entries or checker failed' >&2; exit 1 }
-    try { "$signer" verify "$apk" > "$scratch/signing.txt" 2>&1 }
-    if (_error.code === 0) { echo 'FAIL expected an unsigned APK' >&2; exit 1 }
+    var inspector = ENV.AVE_UNSIGNED_INSPECTOR
+    test -x "$inspector"
+    if (inspector[0] !== '/') { echo 'FAIL absolute unsigned inspector required' >&2; exit 2 }
+    "$inspector" "$apk" > "$scratch/signing.txt"
+    rg -x 'unsigned_apk_structure[[:space:]]PASS' "$scratch/signing.txt"
   } else { "$signer" verify --verbose --print-certs "$apk" > "$scratch/signing.txt" }
   "$aapt" dump badging "$apk" > "$scratch/badging.txt"
   rg -F "package: name='$(value APPLICATION_ID)' versionCode='$(value VERSION_CODE)' versionName='$(value VERSION_NAME)'" "$scratch/badging.txt"

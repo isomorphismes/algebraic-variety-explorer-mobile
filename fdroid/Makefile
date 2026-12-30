@@ -17,7 +17,7 @@ RELEASE_APK := Algebraic-Variety-Explorer-$(RELEASE_VERSION)-unsigned.apk
 all: source-tools
 
 release: source-tools
-	PATH="$(dir $(GREASE)):$$PATH" "$(GREASE)" "$(REPOSITORY)/fdroid/reproducible.grease" "$(REPOSITORY)" "$(FRONTEND)" "$(BACKEND)" "$(SDK)" "$(OUTPUT)" "$(RELEASE_EVIDENCE)" "$$(git -C "$(REPOSITORY)" rev-parse HEAD)"
+	PATH="$(dir $(GREASE)):$$PATH" "$(GREASE)" "$(REPOSITORY)/fdroid/reproducible.grease" "$(REPOSITORY)" "$(FRONTEND)" "$(BACKEND)" "$(SDK)" "$(OUTPUT)" "$(RELEASE_EVIDENCE)" "$(READER_SOURCE)" "$(INSPECTOR_SOURCE)" "$$(git -C "$(REPOSITORY)" rev-parse HEAD)"
 	cp "$(RELEASE_EVIDENCE)/$(RELEASE_APK)" "$(REPOSITORY)/.build/$(RELEASE_APK)"
 
 # Pre-scanner preparation only: verify and unpack the unchanged upstream source
@@ -87,4 +87,4 @@ grease: host-ick prepare-grease-source
 	CATFOOD_ROOT="$(OUTPUT)/runtime" CATFOOD_JOBS="$(BUILD_JOBS)" CC="$(OUTPUT)/host-stage/bin/gcc -fno-link-libatomic -std=gnu11" sh "$(CATFOOD)/build-tools.sh"
 
 source-tools: grease
-	"$(GREASE)" "$(REPOSITORY)/fdroid/source-tools.grease" "$(REPOSITORY)" "$(FRONTEND)" "$(BACKEND)" "$(CROSS_ICK)" "$(OUTPUT)/host-stage/bin/gcc" "$(SDK)" "$(OUTPUT)" "$(CHEZ_SOURCE)" "$(BAKSMALI)" "$(SMALI)"
+	"$(GREASE)" "$(REPOSITORY)/fdroid/source-tools.grease" "$(REPOSITORY)" "$(FRONTEND)" "$(BACKEND)" "$(CROSS_ICK)" "$(OUTPUT)/host-stage/bin/gcc" "$(SDK)" "$(OUTPUT)" "$(CHEZ_SOURCE)" "$(READER_SOURCE)" "$(INSPECTOR_SOURCE)"
