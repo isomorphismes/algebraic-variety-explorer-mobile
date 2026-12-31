@@ -15,6 +15,7 @@ typedef struct {
     double row_values[2];
     bool row_present[2];
     unsigned recent_row;
+    polynomial_scratch scratch;
 } original_render_pipeline;
 
 static original_xyz_polynomial original_empty_xyz(void)
@@ -391,10 +392,10 @@ static univariate_polynomial original_evaluate_y(surfer_operation_context *conte
     }
     const uint64_t powers_count = (uint64_t)(uint32_t)degree * 2 + 1;
     if (powers_count > SIZE_MAX) { context->status = SURFER_INVALID_INPUT; return empty_univariate_polynomial(); }
-    double *powers = allocate_array(context, (size_t)powers_count, sizeof(*powers), false);
+    double *powers = take_coefficients(context, (size_t)powers_count, false);
     univariate_polynomial result = allocate_univariate_polynomial(context,
         (size_t)polynomial->terms[polynomial->count - 1].x_exponent + 1);
-    if (powers == NULL || result.coefficients == NULL) { free(powers); free_univariate_polynomial(result); return empty_univariate_polynomial(); }
+    if (powers == NULL || result.coefficients == NULL) goto failure;
     for (int64_t exponent = 0; exponent <= degree; ++exponent) {
         if (!continue_operation(context)) goto failure;
         powers[(size_t)((int64_t)degree + exponent)] = pow(where, (double)exponent);
@@ -424,10 +425,12 @@ static univariate_polynomial original_evaluate_y(surfer_operation_context *conte
     coefficient *= powers[(size_t)((int64_t)degree + previous.y_exponent)];
     if (!isfinite(coefficient)) { context->status = SURFER_INVALID_INPUT; goto failure; }
     result.coefficients[(size_t)previous.x_exponent] = coefficient;
-    free(powers);
+    release_coefficients(context, powers);
     return result;
   failure:
-    free(powers); free_univariate_polynomial(result); return empty_univariate_polynomial();
+    release_coefficients(context, powers);
+    release_coefficients(context, result.coefficients);
+    return empty_univariate_polynomial();
 }
 
 static void original_destroy_pipeline(original_render_pipeline *pipeline)
@@ -444,6 +447,7 @@ static bool original_initialize_pipeline(surfer_operation_context *context,
     original_render_pipeline *pipeline)
 {
     memset(pipeline, 0, sizeof(*pipeline));
+    initialize_scratch(&pipeline->scratch);
     original_xyz_polynomial coordinates[3];
     coordinates[0] = original_coordinate_xyz(context, 0.0, view.surface_direction.x, view.surface_u.x, view.surface_v.x);
     coordinates[1] = original_coordinate_xyz(context, 0.0, view.surface_direction.y, view.surface_u.y, view.surface_v.y);
