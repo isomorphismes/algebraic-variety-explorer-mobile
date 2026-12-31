@@ -357,6 +357,64 @@ static void test_every_allocation_and_frame_propagation(void)
     printf("allocation_frame\tattempts=%zu\n", baseline.attempts);
 }
 
+static void test_worker_scratch(void)
+{
+    polynomial_scratch scratch;
+    initialize_scratch(&scratch);
+    surfer_operation_context context = new_operation_context();
+    surfer_allocation_probe probe = {SIZE_MAX, 0, 0};
+    context.scratch = &scratch;
+    context.probe = &probe;
+    double repeated[] = {0,0.015625,0,-0.3125,0,1};
+    const univariate_polynomial polynomial = {repeated,6};
+    surfer_operation_context plain = new_operation_context();
+    const double expected = find_first_root_with_descartes(&plain, &polynomial, -1, 1);
+    require_condition(plain.status == SURFER_OK && fabs(expected + 0.5) <= SURFER_ROOT_EPSILON, "scratch control root");
+    for (size_t i = 0; i < 3; ++i) {
+        const double root = find_first_root_with_descartes(&context, &polynomial, -1, 1);
+        require_condition(context.status == SURFER_OK && memcmp(&root, &expected, sizeof(root)) == 0 &&
+            probe.attempts == 0 && scratch.count == scratch_slots, "scratch root changed or storage lost");
+    }
+
+    /* A sparse column must not inherit a missing power from the last ray. */
+    double *dirty = take_coefficients(&context, scratch_width, false);
+    require_condition(dirty != NULL, "scratch storage");
+    for (size_t i = 0; i < scratch_width; ++i) dirty[i] = NAN;
+    release_coefficients(&context, dirty);
+    const univariate_polynomial zero = allocate_univariate_polynomial(&context, scratch_width);
+    require_condition(zero.length == scratch_width, "cleared polynomial length");
+    for (size_t i = 0; i < zero.length; ++i)
+        require_condition(zero.coefficients[i] == 0.0 && !signbit(zero.coefficients[i]), "stale coefficient");
+    release_coefficients(&context, zero.coefficients);
+
+    /* Exhaust slots and force the candidate array to grow while each sibling
+     * is still live. Fail both the spill allocation and the subsequent resize. */
+    for (size_t failure = 0; failure <= 2; ++failure) {
+        context.status = SURFER_OK;
+        probe = (surfer_allocation_probe){failure, 0, 0};
+        descartes_candidate_stack stack = {scratch.candidates, 0, scratch_intervals};
+        for (size_t i = 0; i <= scratch_intervals; ++i) {
+            double *value = take_coefficients(&context, 1, false);
+            if (value == NULL) break;
+            *value = (double)i;
+            if (!push_descartes_candidate(&context, &stack,
+                    (descartes_interval){value,1,false,0,1})) break;
+        }
+        require_condition(stack.length == scratch_intervals + (failure == 2) &&
+            probe.attempts == (failure == 0 ? 1 : 2), "unexpected scratch spill");
+        require_status(context.status, failure == 2 ? SURFER_OK : SURFER_OUT_OF_MEMORY,
+            "scratch spill status");
+        for (size_t i = 0; i < stack.length; ++i)
+            require_condition(*stack.items[i].coefficients == (double)i, "candidate alias");
+        free_descartes_candidate_stack(&context, &stack);
+        require_condition(scratch.count == scratch_slots, "unreturned scratch slot");
+    }
+    probe = (surfer_allocation_probe){0,0,0};
+    require_condition(take_coefficients(&context, scratch_width + 1, true) == NULL &&
+        context.status == SURFER_OUT_OF_MEMORY && scratch.count == scratch_slots,
+        "wide polynomial lost allocation failure");
+}
+
 int main(void)
 {
     test_prepared_validation();
@@ -366,6 +424,7 @@ int main(void)
     test_checked_size_boundaries();
     test_finite_input_overflow_is_not_a_miss();
     test_every_allocation_and_frame_propagation();
+    test_worker_scratch();
     puts("SURFER native status, validation and allocation propagation: PASS");
     return 0;
 }

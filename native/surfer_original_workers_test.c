@@ -400,6 +400,48 @@ static void concurrent_boundary(size_t creation_processors,size_t draw_processor
         creation_processors,draw_processors,limit,(int)action);
 }
 
+typedef struct {
+    surfer_render_session_handle session;
+    surfer_render_epoch replacement;
+} camera_change;
+
+static void supersede_after_retains(void *opaque,surfer_render_session_test_phase phase)
+{
+    if (phase != SURFER_SESSION_AFTER_RETAINS) return;
+    camera_change *change = opaque;
+    require(surfer_surface_test_live_borrows() == 1 && change->replacement == 0,
+        "expected one retained surface before supersession");
+    require(surfer_render_session_begin(change->session,&change->replacement) == SURFER_OK,
+        "superseding epoch creation");
+}
+
+static void superseded_before_staging(void)
+{
+    strcpy(worker_frame,"superseded before staging");
+    camera_change change = {0};
+    surfer_render_epoch epoch;
+    new_session(8,&change.session,&epoch);
+    const surfer_surface_handle surface = small_surface();
+    publication result = {.count = SMALL_PIXELS};
+    fill(result.pixels,result.count);
+    surfer_render_session_probe probe = {.fail_at = SIZE_MAX,.hook = supersede_after_retains,.state = &change};
+    surfer_parallel_render_probe parallel = {.fail_thread_at = SIZE_MAX};
+    require(small_render(change.session,epoch,surface,8,&result,&probe,&parallel) == SURFER_CANCELLED &&
+        change.replacement > 0 && change.replacement != epoch && result.calls == 0,
+        "superseded epoch was not discarded");
+    unmodified(result.pixels,result.count);
+    printf("parallel superseded staging attempts %zu threads started %zu\n",probe.attempts,parallel.threads_started);
+    require(probe.attempts == 0 && parallel.threads_started == 0 && parallel.committed_tiles == 0,
+        "superseded epoch allocated frame buffers or started workers");
+    require(surfer_surface_test_live_borrows() == 0 && surfer_render_session_test_live_epochs() == 1,
+        "superseded epoch or borrow leaked");
+    require(small_render(change.session,change.replacement,surface,8,&result,NULL,NULL) == SURFER_OK &&
+        result.calls == 1,"replacement frame failed");
+    require(surfer_surface_release(surface) == SURFER_OK && surfer_render_session_release(change.session) == SURFER_OK,
+        "supersession cleanup");
+    no_owners();
+}
+
 static void final_currentness_boundary(enum active_action action)
 {
     strcpy(worker_frame,"joined workers final currentness");
@@ -438,6 +480,7 @@ int main(int argc,char **argv)
     const size_t processors[] = {1,2,4,8};
     for (size_t profile = 0; profile < 4; ++profile) reference_corpus(argv[profile + 1],processors[profile]);
     faults_and_refusals();
+    superseded_before_staging();
     for (enum active_action action = ACTIVE_CANCEL; action <= ACTIVE_RELEASE_SURFACE; ++action)
         concurrent_boundary(8,8,action);
     concurrent_boundary(8,1,ACTIVE_KEEP);

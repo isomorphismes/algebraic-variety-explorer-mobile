@@ -96,6 +96,10 @@ The ray bundle keeps camera, clipping, and surface rays distinct. That is not
 ceremony: SURFER uses the same ray parameter in three coordinate spaces, shades
 at the camera-space hit, and solves the polynomial in surface space.
 
+See the [drag and allocation measurements](../notes/surfer-render-performance.md)
+for tile-local polynomial storage, superseded requests and the difference
+between native frame readiness and visible response on a phone.
+
 ## Host acceptance
 
 The CI workflow's `native-status-ick` job qualifies the pinned source-built ICK

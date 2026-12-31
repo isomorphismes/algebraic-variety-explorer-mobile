@@ -23,6 +23,7 @@
 typedef struct {
     surfer_status status;
     const surfer_cancellation *cancellation;
+    struct polynomial_scratch *scratch;
 #ifdef SURFER_TEST_ALLOCATION_FAILURES
     surfer_allocation_probe *probe;
 #endif
@@ -33,6 +34,7 @@ static surfer_operation_context new_operation_context(void)
     surfer_operation_context context;
     context.status = SURFER_OK;
     context.cancellation = NULL;
+    context.scratch = NULL;
 #ifdef SURFER_TEST_ALLOCATION_FAILURES
     context.probe = NULL;
 #endif
@@ -278,6 +280,49 @@ typedef struct {
     size_t capacity;
 } descartes_candidate_stack;
 
+/* One private workspace per tile, reused across rays. Each live polynomial
+ * (including siblings on the Descartes stack) owns a distinct slot. Neither
+ * polynomial degree nor subdivision depth is constrained by these sizes. */
+enum { scratch_slots = 16, scratch_width = 16, scratch_intervals = 16 };
+
+typedef struct polynomial_scratch {
+    double storage[scratch_slots][scratch_width];
+    double *available[scratch_slots];
+    size_t count;
+    descartes_interval candidates[scratch_intervals];
+} polynomial_scratch;
+
+static void initialize_scratch(polynomial_scratch *scratch)
+{
+    scratch->count = scratch_slots;
+    for (size_t i = 0; i < scratch_slots; ++i)
+        scratch->available[i] = scratch->storage[i];
+}
+
+static double *take_coefficients(surfer_operation_context *context, size_t length, bool clear)
+{
+    polynomial_scratch *scratch = context->scratch;
+    if (scratch == NULL || length > scratch_width || scratch->count == 0)
+        return allocate_array(context, length, sizeof(double), clear);
+    if (!continue_operation(context) || length == 0) return NULL;
+    double *result = scratch->available[--scratch->count];
+    if (clear) memset(result, 0, length * sizeof(*result));
+    return result;
+}
+
+static void release_coefficients(surfer_operation_context *context, double *values)
+{
+    if (values == NULL) return;
+    polynomial_scratch *scratch = context->scratch;
+    /* Unsigned byte offsets avoid relational comparison of unrelated
+     * pointers. Only slot starts and separately allocated arrays reach here. */
+    if (scratch != NULL &&
+        (uintptr_t)values - (uintptr_t)scratch->storage < sizeof(scratch->storage))
+        scratch->available[scratch->count++] = values;
+    else
+        free(values);
+}
+
 typedef struct original_camera_view original_camera_view;
 
 typedef struct {
@@ -451,7 +496,7 @@ static univariate_polynomial allocate_univariate_polynomial(surfer_operation_con
         return result;
     }
     mark_allocation_path(context, UINT32_C(1));
-    result.coefficients = allocate_array(context, length, sizeof(*result.coefficients), true);
+    result.coefficients = take_coefficients(context, length, true);
     if (result.coefficients == NULL) {
         return empty_univariate_polynomial();
     }
@@ -470,7 +515,7 @@ static univariate_polynomial copy_univariate_polynomial(surfer_operation_context
         memcpy(result.coefficients, coefficients, length * sizeof(*coefficients));
     }
     if (!finite_coefficients(context, result.coefficients, length)) {
-        free_univariate_polynomial(result);
+        release_coefficients(context, result.coefficients);
         return empty_univariate_polynomial();
     }
     return result;
@@ -547,7 +592,7 @@ static univariate_polynomial stretch_univariate_polynomial(surfer_operation_cont
         multiplier *= factor;
     }
     if (!finite_coefficients(context, result.coefficients, result.length)) {
-        free_univariate_polynomial(result);
+        release_coefficients(context, result.coefficients);
         return empty_univariate_polynomial();
     }
     return result;
@@ -564,7 +609,7 @@ static double *deflate_zero_root(surfer_operation_context *context, const double
         return NULL;
     }
     mark_allocation_path(context, UINT32_C(4));
-    double *result = allocate_array(context, *new_length, sizeof(*result), false);
+    double *result = take_coefficients(context, *new_length, false);
     if (result == NULL) {
         *new_length = 0;
         return NULL;
@@ -579,20 +624,20 @@ static double *shift_univariate_polynomial_by_one(surfer_operation_context *cont
         return NULL;
     }
     mark_allocation_path(context, UINT32_C(8));
-    double *result = allocate_array(context, length, sizeof(*result), false);
+    double *result = take_coefficients(context, length, false);
     if (result == NULL) {
         return NULL;
     }
     memcpy(result, coefficients, length * sizeof(*result));
     for (size_t i = 1; i <= length; ++i) {
         for (size_t j = length - 1; j > i - 1;) {
-            if (!continue_operation(context)) { free(result); return NULL; }
+            if (!continue_operation(context)) { release_coefficients(context, result); return NULL; }
             --j;
             result[j] += result[j + 1];
         }
     }
     if (!finite_coefficients(context, result, length)) {
-        free(result);
+        release_coefficients(context, result);
         return NULL;
     }
     return result;
@@ -604,7 +649,7 @@ static double *stretch_univariate_polynomial_to_half_interval(surfer_operation_c
         return NULL;
     }
     mark_allocation_path(context, UINT32_C(16));
-    double *result = allocate_array(context, length, sizeof(*result), false);
+    double *result = take_coefficients(context, length, false);
     if (result == NULL) {
         return NULL;
     }
@@ -616,7 +661,7 @@ static double *stretch_univariate_polynomial_to_half_interval(surfer_operation_c
         multiplier *= 2.0;
     }
     if (!finite_coefficients(context, result, length)) {
-        free(result);
+        release_coefficients(context, result);
         return NULL;
     }
     return result;
@@ -630,12 +675,12 @@ static int descartes_sign_changes_after_reverse_shift_by_one(surfer_operation_co
         return 0;
     }
     mark_allocation_path(context, UINT32_C(32));
-    double *horner = allocate_array(context, length, sizeof(*horner), false);
+    double *horner = take_coefficients(context, length, false);
     if (horner == NULL) {
         return -1;
     }
     for (size_t i = 0; i < length; ++i) {
-        if (!continue_operation(context)) { free(horner); return -1; }
+        if (!continue_operation(context)) { release_coefficients(context, horner); return -1; }
         horner[i] = coefficients[length - i - 1];
     }
 
@@ -643,12 +688,12 @@ static int descartes_sign_changes_after_reverse_shift_by_one(surfer_operation_co
     double last_nonzero = NAN;
     for (size_t i = 1; i <= length; ++i) {
         for (size_t j = length - 1; j > i - 1;) {
-            if (!continue_operation(context)) { free(horner); return -1; }
+            if (!continue_operation(context)) { release_coefficients(context, horner); return -1; }
             --j;
             horner[j] += horner[j + 1];
             if (!isfinite(horner[j])) {
                 context->status = SURFER_INVALID_INPUT;
-                free(horner);
+                release_coefficients(context, horner);
                 return -1;
             }
         }
@@ -657,7 +702,7 @@ static int descartes_sign_changes_after_reverse_shift_by_one(surfer_operation_co
                 ++sign_changes;
             }
             if (sign_changes > 1) {
-                free(horner);
+                release_coefficients(context, horner);
                 return sign_changes;
             }
             last_nonzero = horner[i - 1];
@@ -666,7 +711,7 @@ static int descartes_sign_changes_after_reverse_shift_by_one(surfer_operation_co
     if (horner[0] == 0.0) {
         ++sign_changes;
     }
-    free(horner);
+    release_coefficients(context, horner);
     return sign_changes;
 }
 
@@ -764,9 +809,9 @@ static double restrict_interval_and_bisect_root(surfer_operation_context *contex
     return NAN;
 }
 
-static void free_descartes_interval(descartes_interval *interval)
+static void free_descartes_interval(surfer_operation_context *context, descartes_interval *interval)
 {
-    free(interval->coefficients);
+    release_coefficients(context, interval->coefficients);
     interval->coefficients = NULL;
     interval->length = 0;
 }
@@ -777,12 +822,14 @@ static descartes_candidate_stack empty_descartes_candidate_stack(void)
     return result;
 }
 
-static void free_descartes_candidate_stack(descartes_candidate_stack *stack)
+static void free_descartes_candidate_stack(surfer_operation_context *context,
+    descartes_candidate_stack *stack)
 {
     for (size_t i = 0; i < stack->length; ++i) {
-        free_descartes_interval(&stack->items[i]);
+        free_descartes_interval(context, &stack->items[i]);
     }
-    free(stack->items);
+    if (context->scratch == NULL || stack->items != context->scratch->candidates)
+        free(stack->items);
     *stack = empty_descartes_candidate_stack();
 }
 
@@ -794,17 +841,20 @@ static bool push_descartes_candidate(surfer_operation_context *context,
         mark_allocation_path(context, UINT32_C(64));
         if (stack->capacity > SIZE_MAX / 2) {
             context->status = SURFER_INVALID_INPUT;
-            free_descartes_interval(&interval);
+            free_descartes_interval(context, &interval);
             return false;
         }
         const size_t new_capacity =
             stack->capacity == 0 ? 16 : 2 * stack->capacity;
+        const bool borrowed = context->scratch != NULL &&
+            stack->items == context->scratch->candidates;
         descartes_interval *new_items = resize_array(
-            context, stack->items, new_capacity, sizeof(*new_items));
+            context, borrowed ? NULL : stack->items, new_capacity, sizeof(*new_items));
         if (new_items == NULL) {
-            free_descartes_interval(&interval);
+            free_descartes_interval(context, &interval);
             return false;
         }
+        if (borrowed) memcpy(new_items, stack->items, stack->length * sizeof(*new_items));
         stack->items = new_items;
         stack->capacity = new_capacity;
     }
@@ -840,14 +890,14 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
     const double bound = next_power_of_two_outward(upper_bound);
     if (!(bound > 0.0) || !isfinite(bound)) {
         context->status = SURFER_INVALID_INPUT;
-        free_univariate_polynomial(shrunk);
+        release_coefficients(context, shrunk.coefficients);
         return NAN;
     }
     const double transformed_lower = lower_bound / bound;
     const double transformed_upper = upper_bound / bound;
 
     univariate_polynomial polynomial = stretch_univariate_polynomial(context, &shrunk, bound);
-    free_univariate_polynomial(shrunk);
+    release_coefficients(context, shrunk.coefficients);
     if (polynomial.coefficients == NULL) {
         return NAN;
     }
@@ -856,7 +906,7 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
     if (polynomial.coefficients[0] == 0.0) {
         if (lower_bound <= 0.0) {
             if (order == SMALLEST_ROOT) {
-                free_univariate_polynomial(polynomial);
+                release_coefficients(context, polynomial.coefficients);
                 return 0.0;
             }
             saved_result = 0.0;
@@ -866,11 +916,11 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
             polynomial.coefficients,
             polynomial.length,
             &deflated_length);
-        free(polynomial.coefficients);
+        release_coefficients(context, polynomial.coefficients);
         polynomial.coefficients = deflated;
         polynomial.length = deflated_length;
         if (context->status != SURFER_OK) {
-            free_univariate_polynomial(polynomial);
+            release_coefficients(context, polynomial.coefficients);
             return NAN;
         }
         if (deflated_length == 0) {
@@ -884,6 +934,10 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
 
     descartes_candidate_stack candidates =
         empty_descartes_candidate_stack();
+    if (context->scratch != NULL) {
+        candidates.items = context->scratch->candidates;
+        candidates.capacity = scratch_intervals;
+    }
     descartes_interval initial = {
         copy_univariate_polynomial(context, polynomial.coefficients, polynomial.length).coefficients,
         polynomial.length,
@@ -893,8 +947,8 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
     };
     if (initial.coefficients == NULL ||
         !push_descartes_candidate(context, &candidates, initial)) {
-        free_univariate_polynomial(polynomial);
-        free_descartes_candidate_stack(&candidates);
+        release_coefficients(context, polynomial.coefficients);
+        free_descartes_candidate_stack(context, &candidates);
         return NAN;
     }
 
@@ -903,15 +957,15 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
         descartes_interval current = pop_descartes_candidate(&candidates);
         if (current.shift_by_one_when_used) {
             double *shifted = shift_univariate_polynomial_by_one(context, current.coefficients, current.length);
-            free(current.coefficients);
+            release_coefficients(context, current.coefficients);
             current.coefficients = shifted;
             if (shifted == NULL && current.length != 0) {
-                free_descartes_interval(&current);
+                free_descartes_interval(context, &current);
                 break;
             }
         }
         if (current.length == 0) {
-            free_descartes_interval(&current);
+            free_descartes_interval(context, &current);
             continue;
         }
 
@@ -919,9 +973,9 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
             const double candidate = current.lower * bound;
             if (lower_bound <= candidate && candidate <= upper_bound) {
                 if (order == SMALLEST_ROOT) {
-                    free_descartes_candidate_stack(&candidates);
-                    free_descartes_interval(&current);
-                    free_univariate_polynomial(polynomial);
+                    free_descartes_candidate_stack(context, &candidates);
+                    free_descartes_interval(context, &current);
+                    release_coefficients(context, polynomial.coefficients);
                     return candidate;
                 }
                 saved_result = candidate;
@@ -930,15 +984,15 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
                     current.coefficients,
                     current.length,
                     &deflated_length);
-                free(current.coefficients);
+                release_coefficients(context, current.coefficients);
                 current.coefficients = deflated;
                 current.length = deflated_length;
                 if (context->status != SURFER_OK) {
-                    free_descartes_interval(&current);
+                    free_descartes_interval(context, &current);
                     break;
                 }
                 if (current.length == 0) {
-                    free_descartes_interval(&current);
+                    free_descartes_interval(context, &current);
                     continue;
                 }
             }
@@ -948,7 +1002,7 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
             current.coefficients,
             current.length);
         if (variations < 0) {
-            free_descartes_interval(&current);
+            free_descartes_interval(context, &current);
             break;
         }
         if (variations == 1) {
@@ -959,15 +1013,15 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
                 transformed_lower,
                 transformed_upper);
             const double candidate = transformed_root * bound;
-            free_descartes_interval(&current);
+            free_descartes_interval(context, &current);
             if (context->status != SURFER_OK) {
-                free_descartes_candidate_stack(&candidates);
-                free_univariate_polynomial(polynomial);
+                free_descartes_candidate_stack(context, &candidates);
+                release_coefficients(context, polynomial.coefficients);
                 return NAN;
             }
             if (!isnan(candidate)) {
-                free_descartes_candidate_stack(&candidates);
-                free_univariate_polynomial(polynomial);
+                free_descartes_candidate_stack(context, &candidates);
+                release_coefficients(context, polynomial.coefficients);
                 if (order == LARGEST_ROOT &&
                     !isnan(saved_result) && saved_result > candidate) {
                     return saved_result;
@@ -984,9 +1038,9 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
                     current.lower <= transformed_lower
                         ? lower_bound
                         : current.lower * bound;
-                free_descartes_interval(&current);
-                free_descartes_candidate_stack(&candidates);
-                free_univariate_polynomial(polynomial);
+                free_descartes_interval(context, &current);
+                free_descartes_candidate_stack(context, &candidates);
+                release_coefficients(context, polynomial.coefficients);
                 return candidate;
             }
 
@@ -994,7 +1048,7 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
                 current.coefficients,
                 current.length);
             if (stretched == NULL) {
-                free_descartes_interval(&current);
+                free_descartes_interval(context, &current);
                 break;
             }
 
@@ -1016,12 +1070,12 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
                 center,
                 current.upper
             };
-            free(stretched);
-            free_descartes_interval(&current);
+            release_coefficients(context, stretched);
+            free_descartes_interval(context, &current);
 
             if (lower_child.coefficients == NULL || upper_child.coefficients == NULL) {
-                free_descartes_interval(&lower_child);
-                free_descartes_interval(&upper_child);
+                free_descartes_interval(context, &lower_child);
+                free_descartes_interval(context, &upper_child);
                 break;
             }
 
@@ -1046,18 +1100,18 @@ static double find_positive_root_with_descartes(surfer_operation_context *contex
                     upper_child.coefficients = NULL;
                 }
             }
-            free_descartes_interval(&lower_child);
-            free_descartes_interval(&upper_child);
+            free_descartes_interval(context, &lower_child);
+            free_descartes_interval(context, &upper_child);
             if (!ok) {
                 break;
             }
         } else {
-            free_descartes_interval(&current);
+            free_descartes_interval(context, &current);
         }
     }
 
-    free_descartes_candidate_stack(&candidates);
-    free_univariate_polynomial(polynomial);
+    free_descartes_candidate_stack(context, &candidates);
+    release_coefficients(context, polynomial.coefficients);
     return context->status == SURFER_OK ? saved_result : NAN;
 }
 
@@ -1081,7 +1135,7 @@ static double find_first_root_with_descartes(surfer_operation_context *context,
         -upper,
         -lower,
         LARGEST_ROOT);
-    free_univariate_polynomial(reflected);
+    release_coefficients(context, reflected.coefficients);
     if (context->status != SURFER_OK) {
         return NAN;
     }
@@ -1729,7 +1783,7 @@ static surfer_trace_result trace_prepared_ray_with_row(
         const double candidate = context->status == SURFER_OK ?
             first_root_for_surface_family(context, scene->surface, &polynomial,
                 visible_interval.lower, visible_interval.upper) : NAN;
-        free_univariate_polynomial(polynomial);
+        release_coefficients(context, polynomial.coefficients);
         if (context->status != SURFER_OK) result.status = context->status;
         else if (isnan(candidate)) result.status = SURFER_MISS;
         else if (!isfinite(candidate)) result.status = SURFER_INVALID_INPUT;
@@ -1762,7 +1816,7 @@ static surfer_trace_result trace_prepared_ray_with_row(
             univariate_polynomial polynomial = original_evaluate_y(context, &row[component + 1], horizontal);
             if (context->status == SURFER_OK)
                 components[component] = evaluate_univariate_polynomial_at(context, &polynomial, hit_parameter);
-            free_univariate_polynomial(polynomial);
+            release_coefficients(context, polynomial.coefficients);
         }
         surface_gradient = (surfer_vec3){components[0], components[1], components[2]};
     }
@@ -2081,8 +2135,10 @@ static surfer_status quality_sample(
     if (!isfinite(u) || !isfinite(v)) return SURFER_INVALID_INPUT;
     const original_xy_polynomial *row = original_row_for_sample(context, pipeline, v);
     if (row == NULL) return context->status;
+    context->scratch = &pipeline->scratch;
     const surfer_trace_result trace = trace_prepared_ray_with_row(
         context, scene, orthographic_ray_bundle_at(view, u, v), row, u);
+    context->scratch = NULL;
     if (trace.status != SURFER_OK && trace.status != SURFER_MISS) return trace.status;
     *color = trace.color;
     return SURFER_OK;

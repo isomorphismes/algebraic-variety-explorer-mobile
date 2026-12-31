@@ -1,0 +1,55 @@
+#!/usr/bin/env grease
+# A separate output per variant. Use the same host compiler, harness and scenes.
+set -eu -o pipefail
+if (len(ARGV) !== 5) {
+  echo 'usage: grease benchmark.grease EXPLORER NATIVE_SOURCES QUALIFIED_ICK WORKER_EVIDENCE FRESH_OUTPUT' >&2
+  exit 2
+}
+for path in (ARGV) { if (path[0] !== '/') { echo 'FAIL absolute paths required' >&2; exit 2 } }
+var repository = ARGV[0]
+var native = ARGV[1]
+var compiler = ARGV[2]
+var evidence = ARGV[3]
+var output = ARGV[4]
+if test -e "$output" { echo 'FAIL refusing reused benchmark output' >&2; exit 1 }
+var probe = "$repository/native/surfer_render_benchmark.c"
+var manifest = "$repository/ci/native-render-benchmark-toolchain.tsv"
+rg -x -F b'build_id\ttarget\ttoolchain\tick_revision\tick_status\tick_evidence' "$manifest"
+for stage in timed counted {
+  printf 'native-render-%s\tx86_64-pc-linux-gnu\tick\tfbe86e23d55cfec2000c08e61deea2a407fd7175\tqualified\treceipt:ai-ci-ick-host-32cb45b3\n' "$stage" | rg -x -F -f - "$manifest"
+}
+rg -x -F b'native-workers-numerical\tx86_64-pc-linux-gnu\tick\tfbe86e23d55cfec2000c08e61deea2a407fd7175\tqualified\treceipt:ai-ci-ick-host-32cb45b3' "$evidence/toolchain.tsv"
+test $("$compiler" -dumpmachine) = x86_64-pc-linux-gnu
+var cc1 = $("$compiler" -print-prog-name=cc1)
+mkdir -p "$output"
+sha256sum "$compiler" "$cc1" > "$output/toolchain.sha256"
+cut -d ' ' -f 1 "$output/toolchain.sha256" > "$output/observed"
+cut -d ' ' -f 1 "$evidence/toolchain.sha256" > "$output/qualified"
+cmp "$output/observed" "$output/qualified"
+cp "$manifest" "$output/toolchain.tsv"
+sha256sum "$probe" "$native/surfer_raytracer.c" "$native/surfer_original_specialization.inc" \
+  "$native/surfer_original_camera.inc" "$native/surfer_original_workers.inc" \
+  "$native/surfer_render_session.c" "$native/surfer_surface_store.c" "$native/surfer_vecmath.c" \
+  "$native/surfer_raytracer.h" "$native/surfer_render_session.h" "$native/surfer_surface_store.h" \
+  "$native/surfer_vecmath.h" > "$output/inputs.sha256"
+proc build(name; flags) {
+  "$compiler" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+    -fno-fast-math -ffp-contract=off @flags "$probe" "$native/surfer_raytracer.c" \
+    "$native/surfer_vecmath.c" "$native/surfer_render_session.c" "$native/surfer_surface_store.c" \
+    -I "$native" -lm -pthread -o "$output/$name"
+}
+build timed ([])
+build counted (['-DCOUNT_ALLOCATIONS', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc'])
+sha256sum "$output/timed" "$output/counted" > "$output/binaries.sha256"
+for scene in sphere jacobian {
+  mkdir -p "$output/$scene/count" "$output/$scene/time"
+  cd "$output/$scene/count"
+  "$output/counted" "$scene" 8 1 > calls.tsv
+  cat calls.tsv
+  cd "$output/$scene/time"
+  "$output/timed" "$scene" 8 5 > times.tsv
+  cmp final.argb ../count/final.argb
+  cmp preview.argb ../count/preview.argb
+  sha256sum final.argb preview.argb > pixels.sha256
+}
+printf '\033[32mPASS\033[0m counted and uninstrumented pixels agree within this variant\n'
