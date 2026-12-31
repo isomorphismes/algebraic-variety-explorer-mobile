@@ -340,13 +340,18 @@ static surfer_status render_publish(
     if (status != SURFER_OK)
         return finish_render(session, epoch, &borrow, false, NULL, count, publish, publish_state, status);
     run_hook(probe, 1);
+    /* A newer camera request can arrive while obtaining the surface borrow.
+     * Check before allocating frame storage and starting platform workers. */
+    cancellation_state state = {epoch, probe};
+    if (epoch_cancelled(&state))
+        return finish_render(session, epoch, &borrow, true, NULL, count, publish, publish_state,
+            SURFER_CANCELLED);
     uint32_t *staging = allocate(bytes, STAGING_ALLOCATION, probe);
     if (staging == NULL)
         return finish_render(session, epoch, &borrow, true, NULL, count, publish, publish_state,
             SURFER_OUT_OF_MEMORY);
     surfer_scene scene = *settings;
     scene.surface = borrow.surface;
-    cancellation_state state = {epoch, probe};
     const surfer_cancellation cancellation = {epoch_cancelled, &state};
     if (processors == 0)
         status = surfer_render_orthographic_cancellable(&scene, width, height, camera_height,
